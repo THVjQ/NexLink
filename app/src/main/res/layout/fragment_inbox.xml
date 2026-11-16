@@ -19,6 +19,34 @@
         </LinearLayout>
     </LinearLayout>
 
+    <!-- Sent-message capture offer: the prominent disclosure has to be reachable in the
+         normal flow of the app, not only from Settings (Play Accessibility API policy). -->
+    <LinearLayout android:id="@+id/sentCaptureCard"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginHorizontal="15dp" android:layout_marginTop="4dp"
+        android:orientation="vertical" android:padding="12dp"
+        android:background="@drawable/bg_card_unselected"
+        android:visibility="gone">
+        <TextView android:text="See your own replies here too"
+            android:textColor="@color/text" android:textStyle="bold" android:textSize="15sp"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+        <TextView android:text="Optional: NexLink can show the messages you send in these apps, not just the ones you receive."
+            android:textColor="@color/muted" android:textSize="13sp" android:layout_marginTop="2dp"
+            android:layout_width="match_parent" android:layout_height="wrap_content"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="end" android:layout_marginTop="6dp">
+            <com.google.android.material.button.MaterialButton android:id="@+id/btnSentCaptureLater"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="Not now"/>
+            <com.google.android.material.button.MaterialButton android:id="@+id/btnSentCaptureLearn"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:backgroundTint="@color/accent"
+                android:text="Learn more"/>
+        </LinearLayout>
+    </LinearLayout>
+
     <!-- App cards — tap card body to filter, tap bell to mute that platform -->
     <GridLayout android:id="@+id/cardGrid"
         android:layout_width="match_parent" android:layout_height="wrap_content"

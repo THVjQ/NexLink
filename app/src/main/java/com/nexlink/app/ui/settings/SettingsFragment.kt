@@ -99,31 +99,7 @@ class SettingsFragment : Fragment() {
         }
 
         b.btnAccessibility.setOnClickListener {
-            AlertDialog.Builder(requireContext())
-                .setTitle("Sent Message Capture")
-                .setMessage(
-                    "NexLink uses Android's Accessibility Service API to read the messages " +
-                    "you send inside Signal, WhatsApp, Telegram, Messenger, Instagram, Discord " +
-                    "and Steam while those apps are open on your screen. This is not an " +
-                    "accessibility tool for people with disabilities; the API is used only for " +
-                    "this optional feature.\n\n" +
-                    "This lets NexLink show both sides of your conversations in the inbox — " +
-                    "including replies you send — not just incoming messages.\n\n" +
-                    "What NexLink reads:\n" +
-                    "• Text you send in the supported social apps\n" +
-                    "• The name of the chat you are currently in\n\n" +
-                    "What NexLink does NOT do:\n" +
-                    "• Does not read passwords, banking apps, or any other app\n" +
-                    "• Does not send or share any data off your device\n" +
-                    "• All captured messages are stored locally on your phone only\n\n" +
-                    "You can turn this off at any time in Accessibility Settings.\n\n" +
-                    "Tap Agree to open Accessibility Settings and turn on NexLink."
-                )
-                .setPositiveButton("Agree") { _, _ ->
-                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                }
-                .setNegativeButton("No thanks", null)
-                .show()
+            com.nexlink.app.ui.SentCaptureDisclosure.show(requireContext())
         }
         b.btnAppSettings.setOnClickListener {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {

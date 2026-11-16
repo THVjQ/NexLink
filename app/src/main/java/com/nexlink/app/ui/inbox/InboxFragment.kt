@@ -50,6 +50,14 @@ class InboxFragment : Fragment() {
         // Apply platform visibility based on prefs
         applyPlatformVisibility()
 
+        b.btnSentCaptureLearn.setOnClickListener {
+            com.nexlink.app.ui.SentCaptureDisclosure.show(requireContext())
+        }
+        b.btnSentCaptureLater.setOnClickListener {
+            com.nexlink.app.ui.SentCaptureDisclosure.dismissInboxOffer(requireContext())
+            b.sentCaptureCard.visibility = View.GONE
+        }
+
         cardMap.forEach { (platform, entry) ->
             // Tap card body → open the social app directly
             entry.card.setOnClickListener {
@@ -93,6 +101,9 @@ class InboxFragment : Fragment() {
         super.onResume()
         applyPlatformVisibility()
         updateMuteVisuals()
+        b.sentCaptureCard.visibility =
+            if (com.nexlink.app.ui.SentCaptureDisclosure.shouldOfferInInbox(requireContext())) View.VISIBLE
+            else View.GONE
     }
 
     private fun applyPlatformVisibility() {
