@@ -16,11 +16,32 @@ import com.nexlink.app.services.NexLinkAccessibilityService
  * it is shared, and ending in an explicit consent before the user is sent to Accessibility
  * settings. The Inbox card and the Settings button both show exactly this dialog, so the two can
  * never drift apart. Kept short enough to read without scrolling.
+ *
+ * 2.6.3 was rejected a third time: the reviewer "could not locate" the disclosure. So it is also
+ * shown once in the first-launch chain, and Agree is recorded as consent: without it the service
+ * reads nothing, and if it is switched on from Android Settings directly it sends the user here
+ * and turns itself off (NexLinkAccessibilityService.onServiceConnected).
  */
 object SentCaptureDisclosure {
 
     private const val PREFS = "nexlink_prefs"
     private const val KEY_CARD_DISMISSED = "sent_capture_card_dismissed"
+    private const val KEY_CONSENT = "sent_capture_consented"
+    private const val KEY_SHOWN_AT_LAUNCH = "sent_capture_disclosure_shown_at_launch"
+
+    /** MainActivity extra: open straight onto the disclosure (sent by the service). */
+    const val EXTRA_SHOW = "show_sent_capture_disclosure"
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun hasConsent(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_CONSENT, false)
+
+    /** First launch shows the disclosure once, unless the feature is already on and agreed to. */
+    fun takeLaunchOffer(ctx: Context): Boolean {
+        if (prefs(ctx).getBoolean(KEY_SHOWN_AT_LAUNCH, false) || (isEnabled(ctx) && hasConsent(ctx))) return false
+        prefs(ctx).edit().putBoolean(KEY_SHOWN_AT_LAUNCH, true).apply()
+        return true
+    }
 
     fun isEnabled(ctx: Context): Boolean {
         val enabled = Settings.Secure.getString(
@@ -32,19 +53,18 @@ object SentCaptureDisclosure {
 
     /** Whether the Inbox should offer the feature: off, and the user has not said "Not now". */
     fun shouldOfferInInbox(ctx: Context): Boolean =
-        !isEnabled(ctx) &&
-            !ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_CARD_DISMISSED, false)
+        !(isEnabled(ctx) && hasConsent(ctx)) && !prefs(ctx).getBoolean(KEY_CARD_DISMISSED, false)
 
     fun dismissInboxOffer(ctx: Context) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean(KEY_CARD_DISMISSED, true).apply()
+        prefs(ctx).edit().putBoolean(KEY_CARD_DISMISSED, true).apply()
     }
 
-    fun show(ctx: Context) {
+    /** [onDone] runs when the dialog closes, whichever button (or Back) closed it. */
+    fun show(ctx: Context, onDone: (() -> Unit)? = null) {
         MaterialAlertDialogBuilder(ctx)
             .setTitle("Show the messages you send?")
             .setMessage(
-                "NexLink uses Android's Accessibility Service API to read the text of the " +
+                "NexLink uses Android's Accessibility Service API to collect the text of the " +
                 "messages you send, and the chat name, in Signal, WhatsApp, Telegram, " +
                 "Messenger, Instagram, Discord and Steam, only while one of those apps is open " +
                 "on your screen.\n\n" +
@@ -56,9 +76,11 @@ object SentCaptureDisclosure {
                 "Tap Agree to open Accessibility settings and switch on NexLink."
             )
             .setPositiveButton("Agree") { _, _ ->
+                prefs(ctx).edit().putBoolean(KEY_CONSENT, true).apply()
                 ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
             .setNegativeButton("No thanks", null)
+            .setOnDismissListener { onDone?.invoke() }
             .show()
     }
 }

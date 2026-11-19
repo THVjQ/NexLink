@@ -1,12 +1,15 @@
 package com.nexlink.app.services
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Intent
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.nexlink.app.db.NotificationPrefs
 import com.nexlink.app.db.NotificationStore
 import com.nexlink.app.db.SocialNotification
+import com.nexlink.app.MainActivity
+import com.nexlink.app.ui.SentCaptureDisclosure
 
 /**
  * Captures OUTGOING messages — the ones you send — which never raise a notification
@@ -20,8 +23,21 @@ import com.nexlink.app.db.SocialNotification
  */
 class NexLinkAccessibilityService : AccessibilityService() {
 
+    // Consent comes only from Agree in NexLink's own disclosure (SentCaptureDisclosure). Switched
+    // on from Android Settings without it, the service reads nothing: it opens the disclosure in
+    // the app and turns itself off, so no data is ever accessed before the user has agreed.
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        if (SentCaptureDisclosure.hasConsent(this)) return
+        startActivity(Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(SentCaptureDisclosure.EXTRA_SHOW, true))
+        disableSelf()
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
+        if (!SentCaptureDisclosure.hasConsent(this)) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg !in NotificationStore.watchedPackages) return
 

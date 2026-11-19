@@ -60,7 +60,7 @@ class MainActivity : AppCompatActivity() {
 
     private val permissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { promptNotificationAccess() }
+    ) { afterPermissions() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         applyDarkMode()
@@ -75,7 +75,9 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
-        if (savedInstanceState == null) promptDefaultSmsApp()
+        if (intent.getBooleanExtra(com.nexlink.app.ui.SentCaptureDisclosure.EXTRA_SHOW, false))
+            com.nexlink.app.ui.SentCaptureDisclosure.show(this)
+        else if (savedInstanceState == null) promptDefaultSmsApp()
 
         binding.bottomNav.setOnItemSelectedListener { item ->
             val fragment = when (item.itemId) {
@@ -130,6 +132,8 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleSocialNotifTap(intent)
+        if (intent.getBooleanExtra(com.nexlink.app.ui.SentCaptureDisclosure.EXTRA_SHOW, false))
+            com.nexlink.app.ui.SentCaptureDisclosure.show(this)
         val navTo = intent.getIntExtra("navigate_to", -1)
         if (navTo != -1) binding.bottomNav.selectedItemId = navTo
     }
@@ -166,6 +170,13 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
         if (missing.isNotEmpty()) permissionsLauncher.launch(missing.toTypedArray())
+        else afterPermissions()
+    }
+
+    /** Last steps of first launch: the sent-capture disclosure (once), then notification access. */
+    private fun afterPermissions() {
+        if (com.nexlink.app.ui.SentCaptureDisclosure.takeLaunchOffer(this))
+            com.nexlink.app.ui.SentCaptureDisclosure.show(this) { promptNotificationAccess() }
         else promptNotificationAccess()
     }
 
