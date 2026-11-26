@@ -40,6 +40,8 @@ android {
 
     buildFeatures { viewBinding true }
 
+    testOptions { unitTests { includeAndroidResources = true } }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
@@ -84,5 +86,7 @@ dependencies {
     implementation 'androidx.work:work-runtime-ktx:2.9.1'
 
     testImplementation 'junit:junit:4.13.2'
-    testImplementation 'org.json:json:20231013'   // real org.json; the android.jar copy is a stub
+    testImplementation 'org.json:json:20231013'
+    testImplementation 'org.robolectric:robolectric:4.13'
+    testImplementation 'androidx.test:core:1.5.0'   // real org.json; the android.jar copy is a stub
 }

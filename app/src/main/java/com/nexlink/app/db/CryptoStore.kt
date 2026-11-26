@@ -62,6 +62,15 @@ object CryptoStore {
 
     private val rng = SecureRandom()
 
+    // Test hooks: lets a JVM test run two "phones" through the real handshake code without
+    // Android's Keystore. Never set in the app.
+    @androidx.annotation.VisibleForTesting internal var testPrefs: android.content.SharedPreferences? = null
+    @androidx.annotation.VisibleForTesting internal var testVaultActive: Boolean? = null
+    @androidx.annotation.VisibleForTesting internal var testEncryption: Boolean? = null
+
+    private fun vaultActive(ctx: Context) = testVaultActive ?: com.nexlink.app.vault.Vault.isActive(ctx)
+    private fun encryptionOn(ctx: Context) = testEncryption ?: NotificationPrefs.isEncryptionEnabled(ctx)
+
     // ── Identity ──────────────────────────────────────────────────────────────
 
     private fun rotated(ctx: Context) = prefs(ctx).getBoolean(KEY_ROTATED, false)
@@ -104,7 +113,7 @@ object CryptoStore {
     fun rotateIdentityIfNeeded(ctx: Context, send: (address: String, wire: String) -> Unit) {
         val contacts: List<String>
         synchronized(this) {
-            if (rotated(ctx) || !com.nexlink.app.vault.Vault.isActive(ctx)) return
+            if (rotated(ctx) || !vaultActive(ctx)) return
             val p = prefs(ctx)
             contacts = p.all.keys.filter { it.startsWith(PFX_SESSION) }.map { it.removePrefix(PFX_SESSION) }
             val kp = Ratchet.newKeyPair()
@@ -136,7 +145,7 @@ object CryptoStore {
         val sb = StringBuilder("[NXKEY1:${b64enc(getPublicKeyBytes(ctx))}]")
         // Only offer per-message keys once the private store is on: v2 messages can't be decrypted
         // a second time later, so they must be saved decrypted the moment they arrive.
-        if (com.nexlink.app.vault.Vault.isActive(ctx)) {
+        if (vaultActive(ctx)) {
             val nonce = ByteArray(16).also { rng.nextBytes(it) }
             prefs(ctx).edit().putString(PFX_NONCE_MINE + norm(address), b64enc(nonce)).commit()
             sb.append("[NXV2:${b64enc(nonce)}]")
@@ -173,6 +182,9 @@ object CryptoStore {
         val peerNonce = tag(msg, "NXV2")
         val rekeyRequest = msg.contains("[NXREKEY]")
         val wePending = p.getBoolean(PFX_REKEY + a, false)
+        // Was this chat already working before this key arrived? Read before anything below
+        // resets the session state.
+        val wasReady = isSessionReady(ctx, address)
 
         // The same key exchange delivered twice (carriers sometimes duplicate an SMS): already
         // handled. Acting on it again would throw away the working per-message keys.
@@ -203,6 +215,10 @@ object CryptoStore {
             wePending    -> false                       // this IS the answer to our (re-)key
             rekeyRequest -> true                        // they rotated or reset: always answer
             !didInitiateTo(ctx, address) -> true        // they started it (or we reinstalled)
+            // The chat already worked and a key arrived anyway: their side was reset (reinstall,
+            // cleared data, new phone). Answer, or they wait forever for our key — this used to
+            // happen whenever the person who first set up encryption was the one NOT reinstalling.
+            wasReady -> true
             else -> false                               // answer to a key exchange we started
         }
         if (reply) {
@@ -225,7 +241,7 @@ object CryptoStore {
 
     private fun tryInitRatchet(ctx: Context, a: String) {
         val p = prefs(ctx)
-        if (!p.getBoolean(PFX_V2 + a, false) || !com.nexlink.app.vault.Vault.isActive(ctx)) return
+        if (!p.getBoolean(PFX_V2 + a, false) || !vaultActive(ctx)) return
         val mine   = p.getString(PFX_NONCE_MINE + a, null) ?: return
         val theirs = p.getString(PFX_NONCE_PEER + a, null) ?: return
         val peer   = p.getString(PFX_PEER + a, null) ?: return
@@ -351,7 +367,7 @@ object CryptoStore {
      * Uses per-message keys when the chat has them, the v1 session key otherwise.
      */
     fun outgoing(ctx: Context, address: String, plaintext: String): String? = synchronized(this) {
-        if (!NotificationPrefs.isEncryptionEnabled(ctx)) return null
+        if (!encryptionOn(ctx)) return null
         val a = norm(address)
         val p = prefs(ctx)
         p.getString(PFX_RATCHET + a, null)?.let { json ->
@@ -459,5 +475,5 @@ object CryptoStore {
     private fun b64enc(b: ByteArray) = Base64.encodeToString(b, Base64.NO_WRAP)
     private fun b64dec(s: String)   = Base64.decode(s, Base64.NO_WRAP)
 
-    private fun prefs(ctx: Context) = com.nexlink.app.vault.SecurePrefs.get(ctx, PREFS)
+    private fun prefs(ctx: Context) = testPrefs ?: com.nexlink.app.vault.SecurePrefs.get(ctx, PREFS)
 }
