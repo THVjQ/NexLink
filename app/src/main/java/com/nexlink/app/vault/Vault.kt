@@ -532,6 +532,8 @@ object Vault {
 
     // ── Counting / export ─────────────────────────────────────────────────────
 
+    @androidx.annotation.VisibleForTesting internal fun dbPath(ctx: Context): String = db(ctx).path
+
     fun messageCount(ctx: Context): Long =
         android.database.DatabaseUtils.queryNumEntries(db(ctx), "messages")
 

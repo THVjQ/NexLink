@@ -38,7 +38,11 @@ object VaultKey {
 
     private fun keyFile(ctx: Context) = File(ctx.noBackupFilesDir, FILE_NAME)
 
+    /** Test hook: a plain in-memory key so JVM tests can run the store without the Keystore. */
+    @androidx.annotation.VisibleForTesting internal var testKey: SecretKey? = null
+
     fun key(ctx: Context): SecretKey {
+        testKey?.let { return it }
         dataKey?.let { return it }
         synchronized(this) {
             dataKey?.let { return it }
