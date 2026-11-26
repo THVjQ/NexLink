@@ -17,8 +17,8 @@ android {
         applicationId "com.thvjq.nexlink"
         minSdk 26
         targetSdk 36
-        versionCode 44
-        versionName "2.6.4"
+        versionCode 45
+        versionName "2.7.0"
     }
 
     signingConfigs {
@@ -61,6 +61,9 @@ dependencies {
 
     // Drawer layout (transitively included via appcompat, made explicit for clarity)
     implementation 'androidx.drawerlayout:drawerlayout:1.2.0'
+
+    // App lock: fingerprint / face / phone PIN prompt
+    implementation 'androidx.biometric:biometric:1.1.0'
 
     implementation 'androidx.core:core-ktx:1.12.0'
     implementation 'androidx.appcompat:appcompat:1.6.1'

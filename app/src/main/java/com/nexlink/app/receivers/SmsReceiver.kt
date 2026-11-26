@@ -420,6 +420,7 @@ object SmsNotifier {
         val replyAction = NotificationCompat.Action.Builder(R.drawable.ic_send, "Reply", replyPi)
             .addRemoteInput(replyInput)
             .setAllowGeneratedReplies(true)
+            .setAuthenticationRequired(true)   // replying from the lock screen needs the phone unlocked
             .build()
 
         // Mark as Read action
@@ -432,12 +433,13 @@ object SmsNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val markReadAction = NotificationCompat.Action.Builder(R.drawable.ic_clear, "Mark as Read", markReadPi)
+            .setAuthenticationRequired(true)
             .build()
 
-        val channelId = if (NotificationPrefs.isPriorityContact(ctx, sender))
-            App.CH_SMS_PRIORITY else App.CH_SMS
+        val channelId = com.nexlink.app.ui.PrivateNotifications.smsChannel(
+            ctx, NotificationPrefs.isPriorityContact(ctx, sender))
 
-        val notif = NotificationCompat.Builder(ctx, channelId)
+        val builder = NotificationCompat.Builder(ctx, channelId)
             .setSmallIcon(notifIconRes(ctx))
             .setLargeIcon(buildAvatarIcon(name))
             .setContentTitle(name)
@@ -451,10 +453,11 @@ object SmsNotifier {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setNumber(messages.size)
             .setGroup("sms_${sender.hashCode()}")
-            .build()
+        com.nexlink.app.ui.PrivateNotifications.apply(
+            ctx, builder, channelId, name, messages.size, pending.values.sumOf { it.size })
 
         ctx.getSystemService(NotificationManager::class.java)
-            .notify(sender.hashCode(), notif)
+            .notify(sender.hashCode(), builder.build())
     }
 
     /** Called by ConversationActivity when the user opens the chat. */
@@ -469,14 +472,15 @@ object SmsNotifier {
         pending.remove(sender)
         val nm = ctx.getSystemService(NotificationManager::class.java)
         // Show a brief "Replied" notification then auto-cancel
-        val notif = NotificationCompat.Builder(ctx, App.CH_SMS)
+        val channelId = com.nexlink.app.ui.PrivateNotifications.channelFor(ctx, App.CH_SMS)
+        val builder = NotificationCompat.Builder(ctx, channelId)
             .setSmallIcon(notifIconRes(ctx))
             .setContentTitle(name)
             .setContentText("You: $replyText")
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
-            .build()
-        nm.notify(sender.hashCode(), notif)
+        com.nexlink.app.ui.PrivateNotifications.apply(ctx, builder, channelId, name, 0, 0)
+        nm.notify(sender.hashCode(), builder.build())
     }
 
     fun notifIconRes(ctx: Context): Int = when (IconPrefs.getNotifIconIndex(ctx)) {

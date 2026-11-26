@@ -1,5 +1,8 @@
 package com.nexlink.app.ui.settings
 
+import com.nexlink.app.db.PrivacyPrefs
+import com.nexlink.app.ui.AppLock
+
 import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
@@ -210,6 +213,8 @@ class SettingsFragment : Fragment() {
                 else com.nexlink.app.R.drawable.ic_expand_more
             )
         }
+
+        setupSecurity()
 
         // Blocked Numbers
         refreshBlockedCount()
@@ -684,6 +689,72 @@ class SettingsFragment : Fragment() {
     }
 
     // ── Dark mode ─────────────────────────────────────────────────────────────
+
+    // ── Security ──────────────────────────────────────────────────────────────
+
+    private fun setupSecurity() {
+        val ctx = requireContext()
+
+        b.switchAppLock.isChecked = PrivacyPrefs.isAppLockEnabled(ctx)
+        refreshLockTimeoutRow()
+        b.switchAppLock.setOnCheckedChangeListener { sw, isChecked ->
+            if (isChecked == PrivacyPrefs.isAppLockEnabled(ctx)) return@setOnCheckedChangeListener
+            if (isChecked && !AppLock.canLock(ctx)) {
+                sw.isChecked = false
+                MaterialAlertDialogBuilder(ctx)
+                    .setTitle("Set a screen lock first")
+                    .setMessage("App lock uses your phone's fingerprint, face or PIN. This phone doesn't have one set up yet. Add one in your phone's Settings → Security, then turn App lock on.")
+                    .setPositiveButton("OK", null)
+                    .show()
+                return@setOnCheckedChangeListener
+            }
+            PrivacyPrefs.setAppLockEnabled(ctx, isChecked)
+            if (isChecked) AppLock.onEnabled()
+            activity?.let { AppLock.refresh(it) }
+            refreshLockTimeoutRow()
+        }
+        b.rowLockTimeout.setOnClickListener { anchor ->
+            NexPopup.show(anchor, PrivacyPrefs.TIMEOUTS.map { secs ->
+                NexPopup.Item(PrivacyPrefs.timeoutLabel(secs), R.drawable.ic_lock) {
+                    PrivacyPrefs.setLockTimeoutSeconds(ctx, secs)
+                    refreshLockTimeoutRow()
+                }
+            })
+        }
+
+        b.tvLockScreenNotifsValue.text = PrivacyPrefs.LOCKSCREEN_LABELS[PrivacyPrefs.lockScreenLevel(ctx)]
+        b.rowLockScreenNotifs.setOnClickListener { anchor ->
+            NexPopup.show(anchor, PrivacyPrefs.LOCKSCREEN_LABELS.mapIndexed { i, label ->
+                NexPopup.Item(label, R.drawable.ic_lock) {
+                    PrivacyPrefs.setLockScreenLevel(ctx, i)
+                    b.tvLockScreenNotifsValue.text = label
+                }
+            })
+        }
+
+        b.switchWatchAlerts.isChecked = PrivacyPrefs.isWatchAlerts(ctx)
+        b.switchWatchAlerts.setOnCheckedChangeListener { _, on -> PrivacyPrefs.setWatchAlerts(ctx, on) }
+
+        b.switchBlockScreenshots.isChecked = PrivacyPrefs.isBlockScreenshots(ctx)
+        b.switchBlockScreenshots.setOnCheckedChangeListener { _, on ->
+            PrivacyPrefs.setBlockScreenshots(ctx, on)
+            activity?.let { AppLock.refresh(it) }
+        }
+
+        b.switchIncognitoKeyboard.isChecked = PrivacyPrefs.isIncognitoKeyboard(ctx)
+        b.switchIncognitoKeyboard.setOnCheckedChangeListener { _, on -> PrivacyPrefs.setIncognitoKeyboard(ctx, on) }
+
+        b.switchClearClipboard.isChecked = PrivacyPrefs.isClearClipboard(ctx)
+        b.switchClearClipboard.setOnCheckedChangeListener { _, on -> PrivacyPrefs.setClearClipboard(ctx, on) }
+    }
+
+    private fun refreshLockTimeoutRow() {
+        val ctx = context ?: return
+        val on = PrivacyPrefs.isAppLockEnabled(ctx)
+        b.rowLockTimeout.visibility = if (on) View.VISIBLE else View.GONE
+        b.dividerLockTimeout.visibility = if (on) View.VISIBLE else View.GONE
+        b.tvLockTimeoutValue.text = PrivacyPrefs.timeoutLabel(PrivacyPrefs.lockTimeoutSeconds(ctx))
+    }
 
     private fun refreshDarkModeLabel() {
         val ctx = context ?: return

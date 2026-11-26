@@ -514,8 +514,7 @@ class BubbleAdapter(
         val ctx = anchor.context
         NexPopup.show(anchor, buildList {
             if (displayBody.isNotBlank()) add(NexPopup.Item("Copy text", R.drawable.ic_edit) {
-                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("msg", displayBody))
+                com.nexlink.app.ui.ClipboardGuard.copyText(ctx, displayBody)
                 Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
             })
             add(NexPopup.Item("Forward", R.drawable.ic_open_in_app) { onForward?.invoke(m) })
@@ -598,7 +597,7 @@ class BubbleAdapter(
         val uri = m.mediaUri ?: return
         try {
             val clip = ClipData.newUri(ctx.contentResolver, "Image", Uri.parse(uri))
-            (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
+            com.nexlink.app.ui.ClipboardGuard.copy(ctx, clip)
             Toast.makeText(ctx, "Image copied to clipboard", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             Toast.makeText(ctx, "Copy failed: ${e.message}", Toast.LENGTH_SHORT).show()

@@ -15,6 +15,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.nexlink.app.ui.AppLock.install(this)
         NotificationStore.load(applicationContext)
         com.nexlink.app.db.DebugLog.log(applicationContext,
             com.nexlink.app.db.DebugLog.CAT_SYSTEM, "app",

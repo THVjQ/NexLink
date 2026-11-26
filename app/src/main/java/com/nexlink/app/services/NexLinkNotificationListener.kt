@@ -361,7 +361,8 @@ class NexLinkNotificationListener : NotificationListenerService() {
             .setConversationTitle(n.platform)
             .addMessage(n.text, n.timestamp, person)
 
-        NotificationCompat.Builder(ctx, App.CH_SOCIAL)
+        val channelId = com.nexlink.app.ui.PrivateNotifications.channelFor(ctx, App.CH_SOCIAL)
+        NotificationCompat.Builder(ctx, channelId)
             .setSmallIcon(SmsNotifier.notifIconRes(ctx))
             .setLargeIcon(buildCompositeIcon(n.platform))
             .setContentTitle("${n.platform} · ${n.sender}")
@@ -371,6 +372,7 @@ class NexLinkNotificationListener : NotificationListenerService() {
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .also { com.nexlink.app.ui.PrivateNotifications.apply(ctx, it, channelId, "${n.platform} · ${n.sender}", 1, 1) }
             .build()
             .also {
                 ctx.getSystemService(NotificationManager::class.java)

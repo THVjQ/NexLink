@@ -125,8 +125,7 @@ class ShareActivity : AppCompatActivity() {
                     .sortedByDescending { it.timestamp }
                 shareAdapter.setInbox(items) { n ->
                     sharedText?.let { text ->
-                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("share", text))
+                        com.nexlink.app.ui.ClipboardGuard.copyText(this, text)
                         Toast.makeText(this, "Copied — paste in ${n.platform}", Toast.LENGTH_SHORT).show()
                     }
                     DeepLinkHelper.openPlatform(this, n.platform)
