@@ -275,6 +275,7 @@ object Vault {
     }
 
     private fun snippetOf(m: Msg): String {
+        if (m.body == com.nexlink.app.receivers.UNREADABLE_MARKER) return "🔒 Couldn't unlock this message"
         if (m.body.isNotBlank()) return m.body
         val p = m.parts.firstOrNull() ?: return ""
         return when {

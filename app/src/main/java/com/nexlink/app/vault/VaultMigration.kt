@@ -203,8 +203,10 @@ object VaultMigration {
         return written
     }
 
-    private fun writeBack(ctx: Context, people: List<String>, m: Vault.Msg) {
+    private fun writeBack(ctx: Context, people: List<String>, raw: Vault.Msg) {
         val cr = ctx.contentResolver
+        val m = if (raw.body == com.nexlink.app.receivers.UNREADABLE_MARKER)
+            raw.copy(body = "[NexLink: an encrypted message that couldn't be unlocked]") else raw
         if (!m.isMms && m.parts.isEmpty() && people.size == 1) {
             cr.insert(Telephony.Sms.CONTENT_URI, ContentValues().apply {
                 put(Telephony.Sms.ADDRESS, if (m.incoming) m.address else people.first())
