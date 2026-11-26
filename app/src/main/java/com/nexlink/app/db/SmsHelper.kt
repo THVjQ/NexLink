@@ -18,7 +18,32 @@ private data class MmsPart(val uri: String, val mimeType: String, val name: Stri
 
 object SmsHelper {
 
-    private val contactCache = HashMap<String, String>()
+    // Shared by the UI and background loaders, so it must be thread-safe.
+    private val contactCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    // Every saved phone number keyed by its last 9 digits, read in ONE query. Looking each number
+    // up separately cost a query per chat on every list load, and two for numbers not in
+    // contacts (which were never cached, so they were looked up again every time).
+    @Volatile private var contactsByKey: Map<String, String>? = null
+
+    /** Loads all contact numbers at once. Cheap to call again; refreshes the map. */
+    fun preloadContacts(ctx: Context) {
+        if (ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.READ_CONTACTS)
+                != PackageManager.PERMISSION_GRANTED) return
+        val map = HashMap<String, String>()
+        try {
+            ctx.contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME),
+                null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val num = c.getString(0) ?: continue
+                    val name = c.getString(1) ?: continue
+                    map.putIfAbsent(addressKey(num), name)
+                }
+            }
+        } catch (_: Exception) { return }
+        contactsByKey = map
+        contactCache.clear()
+    }
 
     // ── Conversations ─────────────────────────────────────────────────────────
 
@@ -1147,6 +1172,12 @@ object SmsHelper {
     fun getContactName(ctx: Context, address: String): String {
         if (address.isBlank()) return address
         contactCache[address]?.let { return it }
+        if (contactsByKey == null) preloadContacts(ctx)
+        contactsByKey?.let { m ->
+            val name = m[addressKey(address)] ?: address   // not a contact: remember that too
+            contactCache[address] = name
+            return name
+        }
         // Try the number as-is first, then try alternate Australian formats (+614xx ↔ 04xx).
         val candidates = mutableListOf(address)
         val digits = address.replace("[^\\d]".toRegex(), "")
@@ -1165,6 +1196,7 @@ object SmsHelper {
                     ?.use { if (it.moveToFirst()) { val n = it.getString(0); contactCache[address] = n; return n } }
             } catch (_: Exception) {}
         }
+        contactCache[address] = address
         return address
     }
 

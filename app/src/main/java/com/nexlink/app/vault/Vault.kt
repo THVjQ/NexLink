@@ -95,7 +95,8 @@ object Vault {
 
     private class Db(ctx: Context) : SQLiteOpenHelper(ctx, "vault.db", null, 1) {
         override fun onConfigure(db: SQLiteDatabase) {
-            db.execSQL("PRAGMA secure_delete = ON")
+            // This PRAGMA returns a row, and execSQL refuses statements that return rows.
+            db.rawQuery("PRAGMA secure_delete = ON", null).use { it.moveToFirst() }
         }
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE threads (id INTEGER PRIMARY KEY, blob BLOB NOT NULL)")
@@ -228,10 +229,49 @@ object Vault {
 
     // ── Messages ──────────────────────────────────────────────────────────────
 
+    // Decrypted rows of recently opened chats, so reopening one is instant. Small (8 chats) and
+    // in memory only; every write to a chat drops its entry.
+    private val cache = object : LinkedHashMap<Long, List<Msg>>(16, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<Long, List<Msg>>) = size > 8
+    }
+
+    private var cacheGen = 0L   // bumped on every invalidation; a read that raced a write isn't cached
+
+    private fun invalidate(threadId: Long) = synchronized(cache) { cacheGen++; cache.remove(threadId) }
+
     private fun rows(ctx: Context, threadId: Long, bin: Boolean? = null): List<Msg> {
+        val all = synchronized(cache) { cache[threadId] } ?: run {
+            val gen = synchronized(cache) { cacheGen }
+            val out = mutableListOf<Msg>()
+            db(ctx).rawQuery("SELECT id, thread_id, blob FROM messages WHERE thread_id = ?",
+                arrayOf(threadId.toString())).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    runCatching { decodeMsg(id, c.getLong(1), VaultKey.openString(ctx, c.getBlob(2), aadMsg(id))) }
+                        .getOrNull()?.let { out += it }
+                }
+            }
+            synchronized(cache) { if (cacheGen == gen) cache[threadId] = out }
+            out
+        }
+        return when (bin) {
+            null  -> all
+            true  -> all.filter { it.deletedAt != 0L }
+            false -> all.filter { it.deletedAt == 0L }
+        }
+    }
+
+    /** True if this chat is already decrypted in memory (opening it will be instant). */
+    fun isCached(threadId: Long) = synchronized(cache) { cache.containsKey(threadId) }
+
+    /**
+     * Just the newest [limit] messages, decrypted without touching the rest — enough to paint
+     * the screen while the whole chat loads. Row ids rise with arrival, so newest = highest id.
+     */
+    fun recentMessages(ctx: Context, threadId: Long, limit: Int): List<SmsMessage> {
+        if (isCached(threadId)) return messages(ctx, threadId)
         val out = mutableListOf<Msg>()
-        val where = when (bin) { null -> ""; true -> " AND bin = 1"; false -> " AND bin = 0" }
-        db(ctx).rawQuery("SELECT id, thread_id, blob FROM messages WHERE thread_id = ?$where",
+        db(ctx).rawQuery("SELECT id, thread_id, blob FROM messages WHERE thread_id = ? AND bin = 0 ORDER BY id DESC LIMIT $limit",
             arrayOf(threadId.toString())).use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(0)
@@ -239,7 +279,7 @@ object Vault {
                     .getOrNull()?.let { out += it }
             }
         }
-        return out
+        return toBubbles(ctx, threadId, out)
     }
 
     fun msg(ctx: Context, id: Long): Msg? {
@@ -255,6 +295,7 @@ object Vault {
             d.insert("messages", null, ContentValues().apply {
                 put("thread_id", m.threadId); put("blob", ByteArray(0))
             })
+        invalidate(m.threadId)
         val blob = VaultKey.sealString(ctx, encodeMsg(m.copy(id = id)).toString(), aadMsg(id))
         d.update("messages", ContentValues().apply {
             put("thread_id", m.threadId); put("blob", blob); put("bin", if (m.deletedAt != 0L) 1 else 0)
@@ -326,11 +367,14 @@ object Vault {
     }
 
     /** Messages of one chat as the conversation screen shows them (one bubble per attachment). */
-    fun messages(ctx: Context, threadId: Long): List<SmsMessage> {
+    fun messages(ctx: Context, threadId: Long): List<SmsMessage> =
+        toBubbles(ctx, threadId, rows(ctx, threadId, bin = false))
+
+    private fun toBubbles(ctx: Context, threadId: Long, rows: List<Msg>): List<SmsMessage> {
         val primary = thread(ctx, threadId)?.participants?.firstOrNull() ?: ""
         val group = (thread(ctx, threadId)?.participants?.size ?: 0) > 1
         val out = mutableListOf<SmsMessage>()
-        for (m in rows(ctx, threadId, bin = false).sortedBy { it.ts }) {
+        for (m in rows.sortedBy { it.ts }) {
             val sender = if (m.incoming && group) SmsHelper.getContactName(ctx, m.address) else null
             val base = SmsMessage(
                 id = m.id, threadId = threadId, address = if (m.incoming) m.address else primary,
@@ -439,7 +483,7 @@ object Vault {
                 for (m in rows(ctx, t.id, bin = true)) {
                     if (m.deletedAt <= cutoff) {
                         m.parts.forEach { VaultMediaProvider.deleteFile(ctx, it.file) }
-                        d.delete("messages", "id = ?", arrayOf(m.id.toString()))
+                        d.delete("messages", "id = ?", arrayOf(m.id.toString())); invalidate(m.threadId)
                     }
                 }
                 if (t.deletedAt != 0L && t.deletedAt <= cutoff &&
@@ -458,6 +502,7 @@ object Vault {
             val m = msg(ctx, id) ?: return
             m.parts.forEach { VaultMediaProvider.deleteFile(ctx, it.file) }
             db(ctx).delete("messages", "id = ?", arrayOf(id.toString()))
+            invalidate(m.threadId)
             refreshThread(ctx, m.threadId)
         }
         changed(ctx)
@@ -470,6 +515,7 @@ object Vault {
                 m.parts.forEach { VaultMediaProvider.deleteFile(ctx, it.file) }
                 db(ctx).delete("messages", "id = ?", arrayOf(m.id.toString()))
             }
+            invalidate(threadId)
             if (DatabaseUtilsCompat.count(db(ctx), threadId) == 0L) {
                 db(ctx).delete("threads", "id = ?", arrayOf(threadId.toString()))
                 threadsLoaded(ctx).remove(threadId)
@@ -498,6 +544,7 @@ object Vault {
         db(ctx).delete("messages", null, null)
         db(ctx).delete("threads", null, null)
         threads = null; byKey.clear()
+        synchronized(cache) { cache.clear() }
         VaultMediaProvider.deleteAll(ctx)
     }
 

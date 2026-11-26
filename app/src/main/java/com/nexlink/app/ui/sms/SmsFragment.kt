@@ -35,7 +35,12 @@ import com.nexlink.app.db.SmsHelper
 
 class SmsFragment : Fragment() {
 
-    private companion object { const val BROADCAST_PREFIX = "broadcast:" }
+
+    companion object {
+        private const val BROADCAST_PREFIX = "broadcast:"
+        /** The last loaded list, kept for the life of the process so reopening paints instantly. */
+        @Volatile var lastConversations: List<Conversation>? = null
+    }
 
     private var _b: FragmentSmsBinding? = null
     private val b get() = _b!!
@@ -131,12 +136,24 @@ class SmsFragment : Fragment() {
             != PackageManager.PERMISSION_GRANTED) return
         val ctx = context ?: return
         if (_b == null) return
-        b.swipe.isRefreshing = true
+        // Show the last list straight away (instant on returning to the app), then refresh.
+        if (allConversations.isEmpty()) lastConversations?.let {
+            allConversations = it
+            filterConversations(b.etSearch.text?.toString() ?: "")
+        }
+        // A small "Decrypting messages…" line instead of a spinner — and only if the list is
+        // still empty after a moment, so a fast load shows nothing at all.
+        val notice = Runnable { if (_b != null && allConversations.isEmpty()) b.tvLoading.visibility = View.VISIBLE }
+        b.tvLoading.text = if (com.nexlink.app.vault.Vault.isActive(ctx)) "Decrypting messages…" else "Loading messages…"
+        b.tvLoading.postDelayed(notice, 200)
         Thread {
             val convs = SmsHelper.getConversations(ctx)
+            lastConversations = convs
             if (!isAdded) return@Thread
             activity?.runOnUiThread {
                 if (_b == null) return@runOnUiThread
+                b.tvLoading.removeCallbacks(notice)
+                b.tvLoading.visibility = View.GONE
                 allConversations = convs
                 filterConversations(b.etSearch.text?.toString() ?: "")
                 b.swipe.isRefreshing = false

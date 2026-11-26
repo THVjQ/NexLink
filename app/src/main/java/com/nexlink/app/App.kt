@@ -6,6 +6,26 @@ import android.app.NotificationManager
 import com.nexlink.app.db.NotificationStore
 
 class App : Application() {
+    /**
+     * Does the slow first-time work in the background while the first screen is still drawing:
+     * unwraps the store key (a Keystore round-trip), opens the encrypted settings, reads every
+     * contact name in one query, decrypts the chat list and pre-decrypts the three newest chats.
+     * By the time the user taps a chat it is usually already in memory.
+     */
+    private fun warmUp() = Thread {
+        val ctx = applicationContext
+        runCatching {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            com.nexlink.app.db.NotificationPrefs.isEncryptionEnabled(ctx)   // opens encrypted prefs
+            com.nexlink.app.db.SmsHelper.preloadContacts(ctx)
+            if (com.nexlink.app.vault.Vault.isActive(ctx)) {
+                com.nexlink.app.vault.VaultKey.key(ctx)
+                val convs = com.nexlink.app.vault.Vault.conversations(ctx)
+                convs.take(3).forEach { com.nexlink.app.vault.Vault.messages(ctx, it.threadId) }
+            }
+        }
+    }.apply { name = "NexLink-warmup"; isDaemon = true }.start()
+
     companion object {
         const val CH_SMS          = "nexlink_sms"
         const val CH_SMS_PRIORITY = "nexlink_sms_priority"
@@ -19,6 +39,7 @@ class App : Application() {
         // Moves existing messages into the private store the first time (no-op afterwards apart
         // from 7-day recycle-bin purging and the one-time key replacement).
         com.nexlink.app.vault.VaultMigration.startIfNeeded(this)
+        warmUp()
         NotificationStore.load(applicationContext)
         com.nexlink.app.db.DebugLog.log(applicationContext,
             com.nexlink.app.db.DebugLog.CAT_SYSTEM, "app",

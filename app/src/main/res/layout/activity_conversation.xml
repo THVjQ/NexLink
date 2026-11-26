@@ -70,6 +70,13 @@
                 android:background="?attr/selectableItemBackground"/>
         </LinearLayout>
 
+        <TextView android:id="@+id/tvChatLoading"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="center" android:paddingVertical="6dp"
+            android:textColor="@color/muted" android:textSize="12sp"
+            android:text="Decrypting messages…"
+            android:visibility="gone"/>
+
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/recycler"
             android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"

@@ -160,8 +160,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadFragment(f: Fragment) {
+        // A fragment's file pickers (registerForActivityResult) are registered once, when the
+        // object is constructed, and unregistered when replace() destroys it. Re-adding the SAME
+        // object later left them unregistered, and the next "Make a locked backup" (or the old
+        // XML export) crashed. Settings keeps no state worth reusing, so give it a fresh object.
+        val target = if (f is SettingsFragment) SettingsFragment() else f
         supportFragmentManager.beginTransaction()
-            .replace(R.id.fragmentContainer, f)
+            .replace(R.id.fragmentContainer, target)
             .commit()
     }
 

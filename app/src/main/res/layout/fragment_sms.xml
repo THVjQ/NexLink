@@ -79,6 +79,14 @@
         <View android:layout_width="match_parent" android:layout_height="1dp"
             android:background="@color/divider"/>
 
+        <!-- Small first-load notice, shown only if loading takes long enough to notice. -->
+        <TextView android:id="@+id/tvLoading"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="center" android:paddingVertical="6dp"
+            android:textColor="@color/muted" android:textSize="12sp"
+            android:text="Decrypting messages…"
+            android:visibility="gone"/>
+
         <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
             android:id="@+id/swipe"
             android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">

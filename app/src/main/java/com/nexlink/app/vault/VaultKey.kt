@@ -32,6 +32,9 @@ object VaultKey {
 
     @Volatile private var dataKey: SecretKey? = null
     private val rng = SecureRandom()
+    // Cipher.getInstance does a provider lookup each call — measurable when opening a chat
+    // decrypts hundreds of rows. A Cipher isn't thread-safe, so keep one per thread.
+    private val gcm = ThreadLocal.withInitial { Cipher.getInstance("AES/GCM/NoPadding") }
 
     private fun keyFile(ctx: Context) = File(ctx.noBackupFilesDir, FILE_NAME)
 
@@ -87,14 +90,14 @@ object VaultKey {
     /** Encrypts [plain] with the data key. Output: 12-byte IV ‖ ciphertext ‖ tag. */
     fun seal(ctx: Context, plain: ByteArray, aad: ByteArray? = null): ByteArray {
         val iv = ByteArray(IV_LEN).also { rng.nextBytes(it) }
-        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        val c = gcm.get()!!
         c.init(Cipher.ENCRYPT_MODE, key(ctx), GCMParameterSpec(TAG_BITS, iv))
         aad?.let { c.updateAAD(it) }
         return iv + c.doFinal(plain)
     }
 
     fun open(ctx: Context, blob: ByteArray, aad: ByteArray? = null): ByteArray {
-        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        val c = gcm.get()!!
         c.init(Cipher.DECRYPT_MODE, key(ctx), GCMParameterSpec(TAG_BITS, blob, 0, IV_LEN))
         aad?.let { c.updateAAD(it) }
         return c.doFinal(blob, IV_LEN, blob.size - IV_LEN)

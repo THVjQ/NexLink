@@ -833,12 +833,41 @@ class ConversationActivity : AppCompatActivity() {
             if (threadId == 0L && isGroup) {
                 threadId = SmsHelper.threadIdFor(this, participants)
             }
+            val vault = com.nexlink.app.vault.Vault
+            val inVault = vault.isActive(this)
+            if (inVault && threadId == 0L && address.isNotEmpty()) threadId = SmsHelper.threadIdFor(this, listOf(address))
+            val firstLoad = adapter.itemCount == 0
+            // Big chat not yet in memory: paint the newest messages first so the screen fills
+            // straight away, then swap in the whole history once it has been decrypted.
+            val notice = Runnable { if (adapter.itemCount == 0) b.tvChatLoading.visibility = View.VISIBLE }
+            if (firstLoad) runOnUiThread {
+                b.tvChatLoading.text = if (inVault) "Decrypting messages…" else "Loading messages…"
+                b.tvChatLoading.postDelayed(notice, 200)
+            }
+            if (inVault && firstLoad && threadId > 0 && !vault.isCached(threadId)) {
+                val recent = vault.recentMessages(this, threadId, 60)
+                runOnUiThread {
+                    adapter.setData(recent)
+                    if (recent.isNotEmpty()) b.recycler.scrollToPosition(adapter.itemCount - 1)
+                    b.tvChatLoading.removeCallbacks(notice)
+                    b.tvChatLoading.visibility = View.GONE
+                }
+            }
             val msgs = if (threadId > 0) SmsHelper.getMessagesByThread(this, threadId, address)
                        else SmsHelper.getMessages(this, address)
             runOnUiThread {
                 loading.set(false)
+                b.tvChatLoading.removeCallbacks(notice)
+                b.tvChatLoading.visibility = View.GONE
+                // Only follow to the bottom if the user was already there (they may have started
+                // scrolling up while the full history was loading).
+                val lm = b.recycler.layoutManager as? LinearLayoutManager
+                // On the first load the newest-first step may not have been laid out yet, so its
+                // position can't be read — opening a chat always lands on the newest message.
+                val atBottom = firstLoad || lm == null || adapter.itemCount == 0 ||
+                    lm.findLastVisibleItemPosition() >= adapter.itemCount - 2
                 adapter.setData(msgs)
-                if (msgs.isNotEmpty()) b.recycler.scrollToPosition(adapter.itemCount - 1)
+                if (msgs.isNotEmpty() && atBottom) b.recycler.scrollToPosition(adapter.itemCount - 1)
                 scheduleStuckSendCheck(msgs)
                 refreshSecurityBar(msgs)
             }
