@@ -67,7 +67,7 @@ object WearSync {
     }
 
     fun getCannedReplies(ctx: Context): List<String> {
-        val prefs = ctx.getSharedPreferences("nx_wear", Context.MODE_PRIVATE)
+        val prefs = com.nexlink.app.vault.SecurePrefs.get(ctx, "nx_wear")
         val json = prefs.getString("canned_replies", null)
         if (json != null) {
             return try {
@@ -81,7 +81,7 @@ object WearSync {
     fun saveCannedReplies(ctx: Context, replies: List<String>) {
         val arr = JSONArray()
         replies.forEach { arr.put(it) }
-        ctx.getSharedPreferences("nx_wear", Context.MODE_PRIVATE)
+        com.nexlink.app.vault.SecurePrefs.get(ctx, "nx_wear")
             .edit().putString("canned_replies", arr.toString()).apply()
         pushCannedReplies(ctx)
     }

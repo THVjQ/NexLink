@@ -647,7 +647,7 @@
         </LinearLayout>
 
         <!-- Import / Export -->
-        <TextView android:text="BACKUP &amp; RESTORE" android:textSize="11sp" android:textStyle="bold"
+        <TextView android:text="PRIVATE STORAGE &amp; BACKUP" android:textSize="11sp" android:textStyle="bold"
             android:textColor="@color/muted" android:letterSpacing="0.09"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_marginTop="8dp" android:layout_marginBottom="8dp"/>
@@ -656,21 +656,56 @@
             android:orientation="vertical" android:background="@drawable/bg_card" android:padding="14dp"
             android:layout_marginBottom="16dp">
 
-            <TextView android:text="Export all SMS messages to a standard XML file that any Android SMS app can import. Encrypted messages are automatically decrypted."
+            <TextView android:id="@+id/tvVaultStatus"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="@color/text" android:textSize="14sp" android:textStyle="bold"
+                android:text="Private storage"/>
+
+            <TextView android:id="@+id/tvVaultDetail"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:textColor="@color/muted" android:textSize="12sp"
-                android:layout_marginBottom="10dp"/>
+                android:layout_marginTop="2dp" android:layout_marginBottom="10dp"/>
+
+            <TextView
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="@color/text" android:textSize="12sp"
+                android:background="@drawable/bg_card"
+                android:backgroundTint="@color/surface2"
+                android:padding="10dp" android:layout_marginBottom="10dp"
+                android:text="Good to know:\n\n• Your texts are kept encrypted inside NexLink, not in Android's shared message database. Other apps can't read them.\n\n• Google's phone backup no longer includes your texts. Make a locked backup below instead — it's the only copy that can move to a new phone.\n\n• Uninstalling NexLink, or clearing its data, deletes your texts.\n\n• Changing texting apps: use \u201cSwitch to another texting app\u201d below first, so your messages are handed over. If you switch in Android's settings instead, the other app starts empty (your messages stay safe in NexLink)."/>
 
             <Button android:id="@+id/btnExportSms"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:text="Export SMS to XML"
+                android:text="Make a locked backup"
                 android:backgroundTint="@color/accent"
                 android:textColor="#FFFFFF"
                 android:layout_marginBottom="8dp"/>
 
+            <Button android:id="@+id/btnRestoreBackup"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Restore a locked backup"
+                android:backgroundTint="@color/surface2"
+                android:textColor="@color/text"
+                android:layout_marginBottom="8dp"/>
+
+            <Button android:id="@+id/btnRemoveCopies"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Remove copies from Android's messages"
+                android:backgroundTint="@color/surface2"
+                android:textColor="@color/danger"
+                android:layout_marginBottom="8dp"
+                android:visibility="gone"/>
+
+            <Button android:id="@+id/btnSwitchApp"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Switch to another texting app"
+                android:backgroundTint="@color/surface2"
+                android:textColor="@color/text"
+                android:layout_marginBottom="8dp"/>
+
             <Button android:id="@+id/btnImportSms"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:text="Import SMS from XML"
+                android:text="Import from another app (XML)"
                 android:backgroundTint="@color/surface2"
                 android:textColor="@color/text"/>
 

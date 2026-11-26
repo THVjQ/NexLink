@@ -129,6 +129,11 @@ object SmsBackupHelper {
     private fun writeSms(ctx: Context, address: String, body: String, date: Long,
                          type: Int, read: Int): Boolean {
         // type 1 = received, type 2 = sent (SyncTech format)
+        if (com.nexlink.app.vault.Vault.isActive(ctx)) return runCatching {
+            val v = com.nexlink.app.vault.Vault
+            v.add(ctx, com.nexlink.app.vault.Vault.Msg(0, v.threadFor(ctx, listOf(address)), address, body, date,
+                if (type == 2) v.BOX_SENT else v.BOX_INBOX, read = read != 0))
+        }.isSuccess
         val targetUri = if (type == 2) Telephony.Sms.Sent.CONTENT_URI else Telephony.Sms.Inbox.CONTENT_URI
         return try {
             ctx.contentResolver.insert(targetUri, ContentValues().apply {

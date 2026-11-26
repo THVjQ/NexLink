@@ -14,7 +14,7 @@ import android.content.Context
  */
 object BridgePrefs {
     private const val PREFS = "bridge_prefs"
-    private fun p(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun p(ctx: Context) = com.nexlink.app.vault.SecurePrefs.get(ctx, PREFS)
 
     // Master switch — everything checks this first. OFF by default.
     fun isEnabled(ctx: Context) = p(ctx).getBoolean("enabled", false)

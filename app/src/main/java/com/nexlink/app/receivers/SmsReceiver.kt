@@ -31,6 +31,9 @@ import com.nexlink.app.ui.sms.ConversationActivity
 import com.nexlink.app.wear.WearSync
 import java.io.File
 
+/** Stored as the body of an incoming message that could not be decrypted; the chat shows a Fix link. */
+const val UNREADABLE_MARKER = "\u0000nx-unreadable"
+
 class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_DELIVER_ACTION) return
@@ -49,48 +52,56 @@ class SmsReceiver : BroadcastReceiver() {
                         CryptoStore.isKeyExchange(bodyStr) -> {
                             com.nexlink.app.db.DebugLog.log(context,
                                 com.nexlink.app.db.DebugLog.CAT_CRYPTO, sender,
-                                "Key exchange received")
-                            // Peer has NexLink — store their public key and establish a session.
-                            val peerPub = CryptoStore.parseKeyExchange(bodyStr)
-                            if (peerPub != null) {
-                                CryptoStore.storePeerKey(context, sender, peerPub)
-
-                                if (!CryptoStore.didInitiateTo(context, sender)) {
-                                    // They initiated (or we reinstalled and lost our init flag).
-                                    // Always auto-reply so reinstalls self-heal without manual action.
-                                    CryptoStore.markKeySent(context, sender)
-                                    val ourPub = CryptoStore.getPublicKeyBytes(context)
-                                    SmsHelper.sendSms(context, sender,
-                                        CryptoStore.buildKeyExchange(ourPub), -1)
-                                } else {
-                                    // We initiated and just received their reply.
-                                    // Both sides now have each other's key → session ready.
-                                    CryptoStore.markSessionReady(context, sender)
-                                    notifySessionEstablished(context, sender)
-                                }
+                                "Key exchange received" +
+                                    (if (bodyStr.contains("[NXV2:")) " · per-message keys offered" else "") +
+                                    (if (bodyStr.contains("[NXREKEY]")) " · re-key" else ""))
+                            // Peer has NexLink — store their key; answer with ours if needed.
+                            val reply = CryptoStore.handleKeyExchange(context, sender, bodyStr)
+                            if (reply) {
+                                val ours = CryptoStore.buildKeyExchange(context, sender)
+                                CryptoStore.afterReplySent(context, sender)
+                                SmsHelper.sendSms(context, sender, ours, -1, store = false)
+                            } else {
+                                notifySessionEstablished(context, sender)
                             }
-                            // Key exchange messages are internal — not shown to the user
+                            // Key exchange messages are internal — never stored, never shown.
                         }
                         else -> {
-                            val storedUri = SmsHelper.saveIncomingSms(context, sender, bodyStr)
-                            val encrypted = CryptoStore.isEncrypted(bodyStr)
+                            // Decrypt on arrival. With per-message keys this is the only chance:
+                            // each key is deleted once used, so the plain text is what gets kept
+                            // (inside the private store, which is itself encrypted).
+                            val opened = CryptoStore.incoming(context, sender, bodyStr)
+                            if (opened is CryptoStore.Incoming.Duplicate) {
+                                com.nexlink.app.db.DebugLog.log(context, com.nexlink.app.db.DebugLog.CAT_CRYPTO,
+                                    sender, "Duplicate encrypted SMS dropped")
+                                continue
+                            }
+                            val inVault = com.nexlink.app.vault.Vault.isActive(context)
+                            val (text, encrypted, unreadable) = when (opened) {
+                                is CryptoStore.Incoming.Text -> Triple(opened.text, opened.wasEncrypted, false)
+                                is CryptoStore.Incoming.Unreadable -> Triple(UNREADABLE_MARKER, true, true)
+                                else -> Triple(bodyStr, false, false)
+                            }
+                            // Before the private store is on, keep the original wire text so the
+                            // conversation can still decrypt v1 messages for display as it always has.
+                            val toStore = if (inVault) text else bodyStr
+                            val storedUri = SmsHelper.saveIncomingSms(context, sender, toStore, encrypted)
                             com.nexlink.app.db.DebugLog.log(context,
-                                if (storedUri == null) com.nexlink.app.db.DebugLog.CAT_ERROR
+                                if (storedUri == null || unreadable) com.nexlink.app.db.DebugLog.CAT_ERROR
                                 else com.nexlink.app.db.DebugLog.CAT_RECEIVED,
                                 sender,
                                 "SMS received · ${bodyStr.length} chars" +
                                     (if (encrypted) " · 🔒 encrypted" else "") +
+                                    (if (unreadable) " · could not decrypt (${(opened as CryptoStore.Incoming.Unreadable).reason})" else "") +
                                     (if (storedUri == null) " · NOT persisted!" else ""))
                             if (storedUri == null)
                                 Log.e("NexLink_SMS", "Incoming SMS NOT persisted (sender=$sender len=${bodyStr.length}) — notifying anyway")
-                            // If the peer sends an encrypted message it proves they have our public key
-                            // (they derived the same session key) → mark session bidirectionally ready.
-                            if (CryptoStore.isEncrypted(bodyStr) &&
-                                CryptoStore.getSessionKey(context, sender) != null) {
-                                CryptoStore.markSessionReady(context, sender)
+                            // An encrypted message that opened proves they hold our key.
+                            if (encrypted && !unreadable) CryptoStore.markSessionReady(context, sender)
+                            val notif = when {
+                                unreadable -> "🔒 Couldn't unlock this message"
+                                else -> text
                             }
-                            val notif = if (CryptoStore.isEncrypted(bodyStr))
-                                "🔒 Encrypted message" else bodyStr
                             SmsNotifier.notify(context, sender, notif)
                             WearSync.pushConversations(context)
                             notifySessionEstablished(context, sender)
@@ -286,7 +297,10 @@ class MmsSentReceiver : BroadcastReceiver() {
         val sent = status == 0x80 || (status == null && isOk)
         if (!sent) android.util.Log.e("NexLink_MMS", "MMSC REJECTED: $statusDesc — see pdu bytes above for full response")
         val outboxId = intent.getLongExtra("outbox_id", -1L)
-        if (outboxId > 0) {
+        if (outboxId > 0 && intent.getBooleanExtra("vault", false)) {
+            val v = com.nexlink.app.vault.Vault
+            v.setStatus(ctx, outboxId, box = if (sent) v.BOX_SENT else v.BOX_FAILED)
+        } else if (outboxId > 0) {
             try {
                 val uri = android.content.ContentUris.withAppendedId(
                     android.provider.Telephony.Mms.CONTENT_URI, outboxId)
@@ -324,22 +338,7 @@ class NotificationMarkReadReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val sender   = intent.getStringExtra("address") ?: return
         val threadId = intent.getLongExtra("thread_id", 0L)
-        if (threadId > 0) {
-            try {
-                ctx.contentResolver.update(
-                    Telephony.Sms.CONTENT_URI,
-                    android.content.ContentValues().apply { put(Telephony.Sms.READ, 1) },
-                    "${Telephony.Sms.THREAD_ID} = ? AND ${Telephony.Sms.READ} = 0",
-                    arrayOf(threadId.toString())
-                )
-                ctx.contentResolver.update(
-                    Telephony.Mms.CONTENT_URI,
-                    android.content.ContentValues().apply { put(Telephony.Mms.READ, 1) },
-                    "${Telephony.Mms.THREAD_ID} = ? AND ${Telephony.Mms.READ} = 0",
-                    arrayOf(threadId.toString())
-                )
-            } catch (_: Exception) {}
-        }
+        if (threadId > 0) SmsHelper.markReadByThread(ctx, threadId)
         SmsNotifier.clearPending(ctx, sender)
     }
 }
@@ -357,7 +356,7 @@ class NotificationReplyReceiver : BroadcastReceiver() {
         val pending = goAsync()
         Thread {
             try {
-                SmsHelper.sendSms(ctx, address, reply, -1)
+                SmsHelper.sendText(ctx, address, reply, -1)
                 // Add reply to pending so the notification updates with the sent text
                 SmsNotifier.notifyReplied(ctx, address, name, reply)
             } finally {
@@ -375,9 +374,7 @@ object SmsNotifier {
 
     fun notify(ctx: Context, sender: String, body: String) {
         val name     = SmsHelper.getContactName(ctx, sender)
-        val threadId = runCatching {
-            Telephony.Threads.getOrCreateThreadId(ctx, setOf(sender))
-        }.getOrDefault(0L)
+        val threadId = SmsHelper.threadIdFor(ctx, setOf(sender))
 
         // Accumulate messages for bundling
         pending.getOrPut(sender) { mutableListOf() }.add(body)

@@ -15,13 +15,13 @@ object ReplacedThreadStore {
 
     fun markReplaced(ctx: Context, threadId: Long) {
         if (threadId <= 0) return
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        com.nexlink.app.vault.SecurePrefs.get(ctx, PREFS)
             .edit().putLong(threadId.toString(), System.currentTimeMillis()).apply()
     }
 
     /** True while the thread has had nothing new since it was replaced. */
     fun isHidden(ctx: Context, threadId: Long, lastActivity: Long): Boolean {
-        val at = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val at = com.nexlink.app.vault.SecurePrefs.get(ctx, PREFS)
             .getLong(threadId.toString(), 0L)
         return at > 0 && lastActivity <= at
     }

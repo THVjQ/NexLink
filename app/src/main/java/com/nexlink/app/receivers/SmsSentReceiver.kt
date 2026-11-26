@@ -16,6 +16,11 @@ class SmsSentReceiver : BroadcastReceiver() {
         // If send failed, mark FAILED(64). SmsDeliveredReceiver upgrades to COMPLETE(0) if carrier
         // sends a delivery report.
         val ok = resultCode == Activity.RESULT_OK
+        if (intent.getBooleanExtra("vault", false)) {
+            val v = com.nexlink.app.vault.Vault
+            if (!ok) v.setStatus(ctx, msgId, box = v.BOX_FAILED, status = v.STATUS_FAILED)
+            return
+        }
         val status = if (ok) Telephony.Sms.STATUS_NONE else Telephony.Sms.STATUS_FAILED
         val values = ContentValues().apply {
             put(Telephony.Sms.STATUS, status)

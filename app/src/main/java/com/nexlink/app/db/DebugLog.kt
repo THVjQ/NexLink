@@ -33,7 +33,9 @@ object DebugLog {
     val ALL_CATEGORIES = listOf(CAT_SENT, CAT_RECEIVED, CAT_SHOWN, CAT_MMS, CAT_CRYPTO, CAT_SYSTEM, CAT_ERROR)
 
     private const val MAX_EVENTS = 1000
-    private const val FILE_NAME  = "nexlink_debug_log.json"
+    private const val MAX_AGE_MS = 7 * 86_400_000L          // entries older than 7 days are dropped
+    private const val OLD_FILE   = "nexlink_debug_log.json"  // plain-text log from before 2.7.0
+    private const val FILE_NAME  = "nexlink_debug_log.enc"   // encrypted with the private store's key
 
     data class Event(
         val timestamp: Long,
@@ -62,6 +64,8 @@ object DebugLog {
             ensureLoaded(app)
             events.addFirst(ev)
             while (events.size > MAX_EVENTS) events.removeLast()
+            val cutoff = ev.timestamp - MAX_AGE_MS
+            while (events.isNotEmpty() && events.last().timestamp < cutoff) events.removeLast()
         }
         writer.execute { persist(app) }
     }
@@ -103,12 +107,16 @@ object DebugLog {
     private fun ensureLoaded(app: Context) {
         if (loaded) return
         loaded = true
+        // The pre-2.7.0 log was plain JSON on disk. Drop it rather than carry its history forward.
+        File(app.filesDir, OLD_FILE).delete()
         try {
             val f = File(app.filesDir, FILE_NAME)
             if (!f.exists()) return
-            val arr = JSONArray(f.readText())
+            val arr = JSONArray(com.nexlink.app.vault.VaultKey.openString(app, f.readBytes(), FILE_NAME.toByteArray()))
+            val cutoff = System.currentTimeMillis() - MAX_AGE_MS
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
+                if (o.getLong("t") < cutoff) continue
                 events.addLast(Event(
                     timestamp = o.getLong("t"),
                     category  = o.getString("c"),
@@ -129,7 +137,9 @@ object DebugLog {
                     put("g", e.tag); put("m", e.message)
                 })
             }
-            File(app.filesDir, FILE_NAME).writeText(arr.toString())
+            val tmp = File(app.filesDir, "$FILE_NAME.tmp")
+            tmp.writeBytes(com.nexlink.app.vault.VaultKey.sealString(app, arr.toString(), FILE_NAME.toByteArray()))
+            tmp.renameTo(File(app.filesDir, FILE_NAME))
         } catch (_: Exception) {}
     }
 }

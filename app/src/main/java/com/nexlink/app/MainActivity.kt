@@ -52,7 +52,11 @@ class MainActivity : AppCompatActivity() {
     // SMS role → dialer role → remaining runtime permissions → notification access.
     private val smsRoleLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
-    ) { promptDefaultDialerApp() }
+    ) {
+        // Becoming the default texting app is what allows the move into private storage.
+        com.nexlink.app.vault.VaultMigration.startIfNeeded(this)
+        promptDefaultDialerApp()
+    }
 
     private val dialerRoleLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()

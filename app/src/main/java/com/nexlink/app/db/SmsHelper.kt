@@ -22,7 +22,23 @@ object SmsHelper {
 
     // ── Conversations ─────────────────────────────────────────────────────────
 
+    private fun vault(ctx: Context) = com.nexlink.app.vault.Vault.isActive(ctx)
+
+    /**
+     * The chat for this set of people. With the private store on, chats live there and Android's
+     * thread table is never touched (creating a thread there writes the numbers into it).
+     */
+    fun threadIdFor(ctx: Context, addresses: Collection<String>): Long =
+        if (vault(ctx)) com.nexlink.app.vault.Vault.threadFor(ctx, addresses)
+        else runCatching { Telephony.Threads.getOrCreateThreadId(ctx, addresses.toSet()) }.getOrDefault(0L)
+
     fun getConversations(ctx: Context, limit: Int = 500): List<Conversation> {
+        if (vault(ctx)) return com.nexlink.app.vault.Vault.conversations(ctx, limit)
+        return getProviderConversations(ctx, limit)
+    }
+
+    /** Conversations straight from Android's database — used by the one-time move. */
+    internal fun getProviderConversations(ctx: Context, limit: Int = 500): List<Conversation> {
         val canonMap  = buildCanonicalAddressMap(ctx)
         val unreadMap = buildUnreadByThread(ctx)
         val selfKeys  = selfAddressKeys(ctx)
@@ -100,6 +116,31 @@ object SmsHelper {
         if (list.isEmpty()) return getConversationsFallback(ctx, limit)
         return list
     }
+
+    /**
+     * Every thread in Android's database with its participants — no de-duplication, so the
+     * one-time move picks up messages from duplicate threads too (they merge by participants).
+     */
+    internal fun providerThreads(ctx: Context): List<Pair<Long, List<String>>> {
+        val canon = buildCanonicalAddressMap(ctx)
+        val self  = selfAddressKeys(ctx)
+        val out = mutableListOf<Pair<Long, List<String>>>()
+        try {
+            ctx.contentResolver.query(Uri.parse("content://mms-sms/conversations?simple=true"),
+                arrayOf("_id", "recipient_ids"), null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val tid = c.getLong(0)
+                    var parts = (c.getString(1) ?: "").trim().split(" ")
+                        .mapNotNull { canon[it.toLongOrNull() ?: -1L]?.trim() }.filter { it.isNotBlank() }
+                    if (parts.isEmpty()) parts = addressesForThread(ctx, tid, self)
+                    out += tid to parts
+                }
+            }
+        } catch (_: Exception) {}
+        return out
+    }
+
+    internal fun providerUnreadByThread(ctx: Context) = buildUnreadByThread(ctx)
 
     /**
      * An outgoing SMS the platform has accepted but not yet sent. A completed send moves the row
@@ -257,12 +298,21 @@ object SmsHelper {
     // ── Messages ──────────────────────────────────────────────────────────────
 
     fun getMessages(ctx: Context, address: String): List<SmsMessage> {
+        if (vault(ctx)) {
+            val v = com.nexlink.app.vault.Vault
+            return v.messages(ctx, v.threadFor(ctx, listOf(address)))
+        }
         val threadId = runCatching { Telephony.Threads.getOrCreateThreadId(ctx, address) }.getOrDefault(0L)
         return if (threadId > 0) getMessagesByThread(ctx, threadId, address)
                else (getSmsMessages(ctx, address) + getMmsMediaMessages(ctx, address)).sortedBy { it.timestamp }
     }
 
     fun getMessagesByThread(ctx: Context, threadId: Long, primaryAddress: String): List<SmsMessage> {
+        if (vault(ctx)) return com.nexlink.app.vault.Vault.messages(ctx, threadId)
+        return getProviderMessagesByThread(ctx, threadId, primaryAddress)
+    }
+
+    internal fun getProviderMessagesByThread(ctx: Context, threadId: Long, primaryAddress: String): List<SmsMessage> {
         val fromDb = (getSmsMessagesByThread(ctx, threadId) + getMmsMessagesByThread(ctx, threadId, primaryAddress))
             .sortedBy { it.timestamp }
         // Remove locally-stored sent entries that now appear in the real DB (Samsung wrote them back)
@@ -562,6 +612,7 @@ object SmsHelper {
     // ── Delete ────────────────────────────────────────────────────────────────
 
     fun deleteMessage(ctx: Context, id: Long, isMms: Boolean) {
+        if (vault(ctx)) { com.nexlink.app.vault.Vault.deleteMessage(ctx, id); return }
         try {
             val uri = if (isMms) Telephony.Mms.CONTENT_URI else Telephony.Sms.CONTENT_URI
             ctx.contentResolver.delete(uri, "_id = ?", arrayOf(id.toString()))
@@ -569,6 +620,7 @@ object SmsHelper {
     }
 
     fun deleteThread(ctx: Context, threadId: Long) {
+        if (vault(ctx)) { com.nexlink.app.vault.Vault.deleteThread(ctx, threadId); return }
         try {
             ctx.contentResolver.delete(Uri.parse("content://mms-sms/conversations/$threadId"), null, null)
         } catch (_: Exception) {}
@@ -577,6 +629,7 @@ object SmsHelper {
     // ── Drawer helpers (media + files for thread) ─────────────────────────────
 
     fun getMediaUrisForThread(ctx: Context, threadId: Long): List<String> {
+        if (vault(ctx)) return com.nexlink.app.vault.Vault.mediaForThread(ctx, threadId)
         val result = mutableListOf<String>()
         try {
             val mmsIds = mutableListOf<Long>()
@@ -603,6 +656,7 @@ object SmsHelper {
     }
 
     fun getFilesForThread(ctx: Context, threadId: Long): List<Pair<String, String>> {
+        if (vault(ctx)) return com.nexlink.app.vault.Vault.filesForThread(ctx, threadId)
         val result = mutableListOf<Pair<String, String>>()
         try {
             val mmsIds = mutableListOf<Long>()
@@ -634,6 +688,7 @@ object SmsHelper {
     // ── Send ──────────────────────────────────────────────────────────────────
 
     fun fixStuckPendingMessages(ctx: Context) {
+        if (vault(ctx)) return
         try {
             ctx.contentResolver.update(
                 Telephony.Sms.CONTENT_URI,
@@ -648,8 +703,23 @@ object SmsHelper {
         } catch (_: Exception) {}
     }
 
-    /** Sends an SMS (auto-splitting long bodies) and returns the inserted telephony row id (or -1). */
-    fun sendSms(ctx: Context, address: String, body: String, subscriptionId: Int = -1): Long {
+    /**
+     * Sends a message the user wrote: encrypts it if this chat has a secure session, then sends.
+     * Every path that sends user text (compose, watch, notification reply, bridge, broadcasts)
+     * should come through here so they all encrypt the same way.
+     */
+    fun sendText(ctx: Context, address: String, text: String, subscriptionId: Int = -1): Long {
+        val wire = CryptoStore.outgoing(ctx, address, text)
+        return sendSms(ctx, address, wire ?: text, subscriptionId, display = text, encrypted = wire != null)
+    }
+
+    /**
+     * Sends an SMS (auto-splitting long bodies) and returns the stored row id (or -1).
+     * [display] is what to keep in the chat when [body] is ciphertext; [store] = false sends
+     * without keeping a copy (key exchanges are protocol traffic, not conversation).
+     */
+    fun sendSms(ctx: Context, address: String, body: String, subscriptionId: Int = -1,
+                display: String = body, store: Boolean = true, encrypted: Boolean = false): Long {
         // Callers reached from outside the compose screen (Wear, RespondViaMessageService) don't
         // check SEND_SMS first, and the dispatch below would throw SecurityException at them. Fail
         // legibly instead, and before the row is inserted so the thread shows no phantom sent message.
@@ -667,8 +737,19 @@ object SmsHelper {
             put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_SENT); put(Telephony.Sms.READ, 1)
             put(Telephony.Sms.STATUS, Telephony.Sms.STATUS_NONE)
         }
-        val msgUri = try { ctx.contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, values) } catch (_: Exception) { null }
-        val msgId  = msgUri?.lastPathSegment?.toLongOrNull() ?: -1L
+        val inVault = vault(ctx)
+        val msgId: Long = when {
+            !store -> -1L
+            inVault -> {
+                val v = com.nexlink.app.vault.Vault
+                v.add(ctx, com.nexlink.app.vault.Vault.Msg(0, v.threadFor(ctx, listOf(address)), address, display,
+                    System.currentTimeMillis(), v.BOX_SENT, v.STATUS_NONE, read = true, encrypted = encrypted))
+            }
+            else -> {
+                val msgUri = try { ctx.contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, values) } catch (_: Exception) { null }
+                msgUri?.lastPathSegment?.toLongOrNull() ?: -1L
+            }
+        }
 
         // sendTextMessage only carries a single ≤160-char segment (≤70 with any Unicode) and does
         // not auto-split, so an over-length body was silently never leaving the radio.
@@ -680,7 +761,7 @@ object SmsHelper {
         fun bc(action: String, reqCode: Int, tagRow: Boolean) = android.app.PendingIntent.getBroadcast(
             ctx.applicationContext, reqCode,
             android.content.Intent("${ctx.packageName}.$action").setPackage(ctx.packageName)
-                .apply { if (tagRow) putExtra("message_id", msgId) },
+                .apply { if (tagRow) { putExtra("message_id", msgId); putExtra("vault", inVault) } },
             flags)
 
         if (parts.size <= 1) {
@@ -704,14 +785,14 @@ object SmsHelper {
 
         DebugLog.log(ctx, DebugLog.CAT_SENT, address,
             "SMS queued · ${body.length} chars · ${parts.size} part(s) · row=$msgId" +
+            (if (encrypted) " · 🔒" else "") + (if (!store) " · not stored" else "") +
             (if (subscriptionId >= 0) " · subId=$subscriptionId" else ""))
         return msgId
     }
 
     fun sendGroupText(ctx: Context, threadId: Long, participants: List<String>, text: String, subId: Int = -1): Long {
-        val tid = if (threadId > 0) threadId
-                  else try { Telephony.Threads.getOrCreateThreadId(ctx, participants.toSet()) }
-                       catch (e: Exception) { throw Exception("Cannot resolve thread: ${e.message}") }
+        val tid = if (threadId > 0) threadId else threadIdFor(ctx, participants)
+        if (tid <= 0) throw Exception("Cannot resolve thread")
         val parts = listOf(MmsPduBuilder.Part("text/plain", text.toByteArray(Charsets.UTF_8)))
         sendViaMms(ctx, participants, parts, subId)
         return tid
@@ -830,13 +911,22 @@ object SmsHelper {
         // Inserting first means every attempt leaves a visible row, exactly as
         // sendSms has always done, and a failure marks that row FAILED — which
         // the conversation already renders and already offers to retry.
-        val threadId = runCatching {
-            Telephony.Threads.getOrCreateThreadId(ctx, recipients.toSet())
-        }.getOrDefault(0L)
+        val threadId = threadIdFor(ctx, recipients)
+        val inVault = vault(ctx)
 
-        val outboxUri = runCatching { insertToOutbox(ctx, recipients, parts, txId, threadId) }.getOrNull()
-        val outboxId  = outboxUri?.lastPathSegment?.toLongOrNull() ?: -1L
-        android.util.Log.d("NexLink_MMS", "sendViaMms: outbox row=$outboxUri threadId=$threadId")
+        val outboxId: Long = if (inVault) runCatching {
+            val v = com.nexlink.app.vault.Vault
+            val text = parts.filter { it.contentType.startsWith("text/") }.joinToString("\n") { String(it.bytes, Charsets.UTF_8) }
+            val media = parts.filterNot { it.contentType.startsWith("text/") }.map {
+                com.nexlink.app.vault.Vault.Part(com.nexlink.app.vault.VaultMediaProvider.save(ctx, it.bytes), it.contentType, outboxPartName(it.contentType))
+            }
+            v.add(ctx, com.nexlink.app.vault.Vault.Msg(0, threadId, recipients.first(), text, System.currentTimeMillis(),
+                v.BOX_OUTBOX, read = true, isMms = true, parts = media))
+        }.getOrDefault(-1L) else {
+            val outboxUri = runCatching { insertToOutbox(ctx, recipients, parts, txId, threadId) }.getOrNull()
+            outboxUri?.lastPathSegment?.toLongOrNull() ?: -1L
+        }
+        android.util.Log.d("NexLink_MMS", "sendViaMms: outbox row=$outboxId vault=$inVault threadId=$threadId")
 
         val pduBytes = try {
             MmsPduBuilder.build(ctx, recipients, parts, txId)
@@ -876,6 +966,9 @@ object SmsHelper {
      */
     private fun markMmsFailed(ctx: Context, outboxId: Long) {
         if (outboxId <= 0) return
+        if (vault(ctx)) {
+            com.nexlink.app.vault.Vault.setStatus(ctx, outboxId, box = com.nexlink.app.vault.Vault.BOX_FAILED); return
+        }
         runCatching {
             ctx.contentResolver.update(
                 android.content.ContentUris.withAppendedId(Telephony.Mms.CONTENT_URI, outboxId),
@@ -973,19 +1066,25 @@ object SmsHelper {
         (System.currentTimeMillis() % Int.MAX_VALUE).toInt(),
         android.content.Intent("${ctx.packageName}.MMS_SENT")
             .setPackage(ctx.packageName)
-            .putExtra("outbox_id", outboxId),
+            .putExtra("outbox_id", outboxId)
+            .putExtra("vault", vault(ctx)),
         android.app.PendingIntent.FLAG_MUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
     )
 
     // ── Mark read ─────────────────────────────────────────────────────────────
 
     fun markRead(ctx: Context, address: String) {
+        if (vault(ctx)) {
+            val v = com.nexlink.app.vault.Vault
+            v.markRead(ctx, v.threadFor(ctx, listOf(address))); return
+        }
         val values = ContentValues().apply { put(Telephony.Sms.READ, 1) }
         try { ctx.contentResolver.update(Telephony.Sms.CONTENT_URI, values,
             "${Telephony.Sms.ADDRESS} = ? AND ${Telephony.Sms.READ} = 0", arrayOf(address)) } catch (_: Exception) {}
     }
 
     fun markReadByThread(ctx: Context, threadId: Long) {
+        if (vault(ctx)) { com.nexlink.app.vault.Vault.markRead(ctx, threadId); return }
         val values = ContentValues().apply { put("read", 1) }
         try {
             ctx.contentResolver.update(Telephony.Sms.CONTENT_URI, values,
@@ -1016,7 +1115,15 @@ object SmsHelper {
      * most often with link SMS). Returning the Uri also lets callers log a genuine store failure
      * instead of silently swallowing it while still posting a notification.
      */
-    fun saveIncomingSms(ctx: Context, address: String, body: String): Uri? {
+    fun saveIncomingSms(ctx: Context, address: String, body: String, encrypted: Boolean = false): Uri? {
+        if (vault(ctx)) {
+            val v = com.nexlink.app.vault.Vault
+            val id = runCatching {
+                v.add(ctx, com.nexlink.app.vault.Vault.Msg(0, v.threadFor(ctx, listOf(address)), address, body,
+                    System.currentTimeMillis(), v.BOX_INBOX, read = false, encrypted = encrypted))
+            }.getOrElse { android.util.Log.e("NexLink_SMS", "vault store failed: ${it.message}"); return null }
+            return Uri.parse("content://${ctx.packageName}.vaultmedia/msg/$id")
+        }
         val threadId = runCatching {
             Telephony.Threads.getOrCreateThreadId(ctx, address)
         }.getOrDefault(0L)

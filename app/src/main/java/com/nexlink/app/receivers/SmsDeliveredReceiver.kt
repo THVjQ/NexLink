@@ -12,6 +12,11 @@ class SmsDeliveredReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val msgId = intent.getLongExtra("message_id", -1L)
         if (msgId <= 0) return
+        if (intent.getBooleanExtra("vault", false)) {
+            val v = com.nexlink.app.vault.Vault
+            v.setStatus(ctx, msgId, status = if (resultCode == Activity.RESULT_OK) v.STATUS_COMPLETE else v.STATUS_FAILED)
+            return
+        }
         val status = if (resultCode == Activity.RESULT_OK) Telephony.Sms.STATUS_COMPLETE
                      else Telephony.Sms.STATUS_FAILED
         val values = ContentValues().apply { put(Telephony.Sms.STATUS, status) }

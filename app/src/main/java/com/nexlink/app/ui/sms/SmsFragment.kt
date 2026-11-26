@@ -106,6 +106,7 @@ class SmsFragment : Fragment() {
         val cr = requireContext().contentResolver
         cr.registerContentObserver(Telephony.Sms.CONTENT_URI, true, smsObserver)
         cr.registerContentObserver(Telephony.Mms.CONTENT_URI, true, smsObserver)
+        cr.registerContentObserver(com.nexlink.app.vault.Vault.changeUri(requireContext()), true, smsObserver)
         loadConversations()
     }
 

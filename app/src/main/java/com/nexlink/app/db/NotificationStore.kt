@@ -48,7 +48,7 @@ object NotificationStore {
     fun platform(pkg: String) = PLATFORM_MAP[pkg] ?: pkg
 
     fun load(ctx: Context) {
-        val json = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val json = com.nexlink.app.vault.SecurePrefs.get(ctx, PREFS)
             .getString(KEY, null) ?: return
         try {
             val arr = JSONArray(json)
@@ -85,7 +85,7 @@ object NotificationStore {
                 put("outgoing", n.outgoing)
             })
         }
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        com.nexlink.app.vault.SecurePrefs.get(ctx, PREFS).edit()
             .putString(KEY, arr.toString()).apply()
     }
 

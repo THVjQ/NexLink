@@ -16,6 +16,9 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         com.nexlink.app.ui.AppLock.install(this)
+        // Moves existing messages into the private store the first time (no-op afterwards apart
+        // from 7-day recycle-bin purging and the one-time key replacement).
+        com.nexlink.app.vault.VaultMigration.startIfNeeded(this)
         NotificationStore.load(applicationContext)
         com.nexlink.app.db.DebugLog.log(applicationContext,
             com.nexlink.app.db.DebugLog.CAT_SYSTEM, "app",

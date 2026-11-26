@@ -297,8 +297,36 @@ class BubbleAdapter(
         return CryptoStore.decrypt(m.body, key) ?: "🔒 Encrypted message"
     }
 
+    /** Set by the conversation screen: resets this chat's secure connection. */
+    var onFixEncryption: (() -> Unit)? = null
+
     private fun bindMsg(h: MsgVH, m: SmsMessage) {
         val ctx = h.itemView.context
+
+        // An encrypted message whose key this phone didn't have. Shown in place, with the fix
+        // right where the problem is — and nowhere else, so a healthy chat shows nothing extra.
+        if (m.body == com.nexlink.app.receivers.UNREADABLE_MARKER) {
+            val label = "🔒 Couldn't unlock this message · "
+            val fix = "Fix"
+            h.bubble.text = android.text.SpannableString(label + fix).apply {
+                setSpan(android.text.style.UnderlineSpan(), label.length, label.length + fix.length, 0)
+                setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), label.length, label.length + fix.length, 0)
+            }
+            h.bubble.alpha = 0.75f
+            h.bubble.movementMethod = null
+            h.bubble.setOnClickListener { onFixEncryption?.invoke() }
+            h.time.text = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(m.timestamp))
+            bindSender(h.sender, m)
+            h.status?.visibility = View.GONE
+            h.pcSent?.visibility = View.GONE
+            h.failedRow?.visibility = View.GONE
+            h.btnPlay?.visibility = View.GONE
+            h.btnTranscript?.visibility = View.GONE
+            h.tvTranscript?.visibility = View.GONE
+            h.bubble.setOnLongClickListener(null)
+            h.itemView.setOnLongClickListener(null)
+            return
+        }
 
         // Key exchange tokens are internal — render as a subtle system notice
         if (CryptoStore.isKeyExchange(m.body)) {
@@ -320,6 +348,7 @@ class BubbleAdapter(
         }
 
         h.bubble.alpha = 1f
+        h.bubble.setOnClickListener(null)   // a recycled "Couldn't unlock" bubble left its Fix tap here
         val body = decryptBody(ctx, m)
         h.bubble.text = body
         h.time.text   = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(m.timestamp))

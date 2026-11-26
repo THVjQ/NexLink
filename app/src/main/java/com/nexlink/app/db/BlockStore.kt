@@ -13,11 +13,11 @@ object BlockStore {
 
     private fun normalize(a: String) = a.replace("\\s".toRegex(), "")
     private fun load(ctx: Context): MutableSet<String> =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        com.nexlink.app.vault.SecurePrefs.get(ctx, PREFS)
             .getStringSet(KEY, emptySet())!!.toMutableSet()
     private fun mutate(ctx: Context, fn: (MutableSet<String>) -> Unit) {
         val set = load(ctx); fn(set)
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        com.nexlink.app.vault.SecurePrefs.get(ctx, PREFS).edit()
             .putStringSet(KEY, set).apply()
     }
 }

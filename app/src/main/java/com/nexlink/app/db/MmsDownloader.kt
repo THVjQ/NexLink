@@ -138,6 +138,7 @@ object MmsDownloader {
                 android.util.Log.w(TAG, "MmsDownloader: not a RetrieveConf (${pdu?.javaClass?.simpleName})")
                 return null
             }
+            if (com.nexlink.app.vault.Vault.isActive(ctx)) return storeInVault(ctx, pdu)
             val persister = PduPersister.getPduPersister(ctx)
             val uri = persister.persist(pdu, Telephony.Mms.Inbox.CONTENT_URI, true, true, null, subId)
             android.util.Log.d(TAG, "MmsDownloader: stored at $uri")
@@ -166,6 +167,42 @@ object MmsDownloader {
             android.util.Log.e(TAG, "MmsDownloader: store failed: ${e.message}")
             null
         }
+    }
+
+    /**
+     * Private-store version: the MMS goes straight into NexLink's encrypted store and never into
+     * Android's database. Group membership is everyone on the message except this phone.
+     */
+    private fun storeInVault(ctx: Context, pdu: RetrieveConf): MmsPduResult? {
+        val v = com.nexlink.app.vault.Vault
+        fun addr(e: com.google.android.mms.pdu_alt.EncodedStringValue?) =
+            e?.textString?.let { String(it, Charsets.UTF_8) }?.substringBefore("/TYPE=")?.trim()?.ifBlank { null }
+        val sender = addr(pdu.from)
+        val self = SmsHelper.getSims(ctx).mapNotNull { it.number?.let { n -> v.addressKey(n) } }.toSet()
+        val others = ((pdu.to ?: emptyArray()) + (pdu.cc ?: emptyArray()))
+            .mapNotNull { addr(it) }.filter { v.addressKey(it) !in self }
+        val participants = (listOfNotNull(sender) + others).distinctBy { v.addressKey(it) }
+        if (participants.isEmpty()) return null
+
+        val texts = mutableListOf<String>()
+        val parts = mutableListOf<com.nexlink.app.vault.Vault.Part>()
+        val body = pdu.body
+        if (body != null) for (i in 0 until body.partsNum) {
+            val part = body.getPart(i) ?: continue
+            val type = part.contentType?.let { String(it, Charsets.ISO_8859_1) }?.lowercase()
+                ?.substringBefore(";")?.trim() ?: continue
+            val data = part.data ?: continue
+            when {
+                type == "application/smil" -> {}
+                type.startsWith("text/")   -> String(data, Charsets.UTF_8).trim().takeIf { it.isNotBlank() }?.let { texts += it }
+                else -> parts += com.nexlink.app.vault.Vault.Part(com.nexlink.app.vault.VaultMediaProvider.save(ctx, data), type,
+                    (part.name ?: part.filename ?: part.contentLocation)?.let { String(it, Charsets.UTF_8) })
+            }
+        }
+        val ts = if (pdu.date > 0) pdu.date * 1000L else System.currentTimeMillis()
+        v.add(ctx, com.nexlink.app.vault.Vault.Msg(0, v.threadFor(ctx, participants), sender ?: participants.first(),
+            texts.joinToString("\n"), ts, v.BOX_INBOX, read = false, isMms = true, parts = parts))
+        return MmsPduResult(sender, extractNotifText(pdu))
     }
 
     private fun extractNotifText(pdu: RetrieveConf): String {

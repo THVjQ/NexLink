@@ -199,7 +199,7 @@ class BridgePollingService : Service() {
                         // §16.2 — skip anything already handed to the SMS stack (survives a dropped mark-sent).
                         if (BridgePrefs.wasHandled(ctx, msg.id)) { BridgeApiClient.markSent(ctx, msg.id); continue }
                         try {
-                            val rowId = SmsHelper.sendSms(ctx, msg.phone, msg.message) // reuse NexLink's outbound path (§6)
+                            val rowId = SmsHelper.sendText(ctx, msg.phone, msg.message) // reuse NexLink's outbound path (§6)
                             // Recorded only AFTER a non-throwing dispatch. Marking it first meant a
                             // send that threw (SEND_SMS revoked, radio off) was already in the
                             // ledger, so the next poll skipped it and acked it as sent — the

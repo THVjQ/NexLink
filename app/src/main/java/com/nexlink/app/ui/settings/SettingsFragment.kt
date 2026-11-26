@@ -46,25 +46,54 @@ class SettingsFragment : Fragment() {
     private val b get() = _b!!
     private var socialsExpanded = false
 
+    // Passphrase held only between the dialog and the file picker returning.
+    private var pendingPass: CharArray? = null
+
     private val exportLauncher = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("text/xml")
+        ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
-        uri ?: return@registerForActivityResult
+        val pass = pendingPass; pendingPass = null
+        if (uri == null || pass == null) return@registerForActivityResult
         val ctx = requireContext()
+        val wait = progressDialog("Making locked backup…")
         Thread {
             try {
                 val count = ctx.contentResolver.openOutputStream(uri)?.use { out ->
-                    SmsBackupHelper.exportToXml(ctx, out)
+                    com.nexlink.app.vault.VaultBackup.export(ctx, out, pass)
                 } ?: 0
                 activity?.runOnUiThread {
-                    Toast.makeText(ctx, "Exported $count messages", Toast.LENGTH_LONG).show()
+                    wait.dismiss()
+                    MaterialAlertDialogBuilder(ctx)
+                        .setTitle("Locked backup saved")
+                        .setMessage("$count messages. Keep the passphrase somewhere safe — without it the backup can't be opened, by anyone, including you.")
+                        .setPositiveButton("OK", null).show()
                 }
             } catch (e: Exception) {
-                activity?.runOnUiThread {
-                    Toast.makeText(ctx, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
-                }
-            }
+                activity?.runOnUiThread { wait.dismiss(); Toast.makeText(ctx, "Backup failed: ${e.message}", Toast.LENGTH_LONG).show() }
+            } finally { java.util.Arrays.fill(pass, ' ') }
         }.start()
+    }
+
+    private val restoreLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri ?: return@registerForActivityResult
+        askPassphrase(confirm = false) { pass ->
+            val ctx = requireContext()
+            val wait = progressDialog("Restoring…")
+            Thread {
+                try {
+                    val n = ctx.contentResolver.openInputStream(uri)?.use { inp ->
+                        com.nexlink.app.vault.VaultBackup.import(ctx, inp, pass)
+                    } ?: 0
+                    activity?.runOnUiThread { wait.dismiss(); Toast.makeText(ctx, "Restored $n messages", Toast.LENGTH_LONG).show(); refreshVault() }
+                } catch (e: com.nexlink.app.vault.VaultBackup.WrongPassphrase) {
+                    activity?.runOnUiThread { wait.dismiss(); Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show() }
+                } catch (e: Exception) {
+                    activity?.runOnUiThread { wait.dismiss(); Toast.makeText(ctx, "Restore failed: ${e.message}", Toast.LENGTH_LONG).show() }
+                } finally { java.util.Arrays.fill(pass, ' ') }
+            }.start()
+        }
     }
 
     private val importLauncher = registerForActivityResult(
@@ -117,9 +146,25 @@ class SettingsFragment : Fragment() {
         }
 
         b.btnExportSms.setOnClickListener {
-            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            exportLauncher.launch("NexLink_SMS_$ts.xml")
+            if (!com.nexlink.app.vault.Vault.isActive(requireContext())) {
+                Toast.makeText(requireContext(), "Available once your messages are in private storage", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            askPassphrase(confirm = true) { pass ->
+                pendingPass = pass
+                val ts = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                exportLauncher.launch("NexLink_backup_$ts.nxbackup")
+            }
         }
+        b.btnRestoreBackup.setOnClickListener {
+            if (!com.nexlink.app.vault.Vault.isActive(requireContext())) {
+                Toast.makeText(requireContext(), "Available once your messages are in private storage", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            restoreLauncher.launch(arrayOf("*/*"))
+        }
+        b.btnRemoveCopies.setOnClickListener { confirmRemoveCopies() }
+        b.btnSwitchApp.setOnClickListener { confirmSwitchApp() }
 
         b.btnImportSms.setOnClickListener {
             val ctx = requireContext()
@@ -215,6 +260,7 @@ class SettingsFragment : Fragment() {
         }
 
         setupSecurity()
+        refreshVault()
 
         // Blocked Numbers
         refreshBlockedCount()
@@ -275,6 +321,7 @@ class SettingsFragment : Fragment() {
     override fun onResume() {
         super.onResume()
         updatePermissionStatus()
+        refreshVault()
         refreshBlockedCount()
         refreshRecycleBinCount()
         refreshDarkModeLabel()
@@ -313,8 +360,14 @@ class SettingsFragment : Fragment() {
 
     private fun refreshRecycleBinCount() {
         val ctx = context ?: return
-        val convCount = RecycleBinStore.getAll(ctx).size
-        val msgCount  = RecycleBinStore.getMessages(ctx).size
+        Thread {   // the private store has to look the bin up — not on the UI thread
+            val convCount = RecycleBinStore.getAll(ctx).size
+            val msgCount  = RecycleBinStore.getMessages(ctx).size
+            activity?.runOnUiThread { if (_b != null) showBinCount(convCount, msgCount) }
+        }.start()
+    }
+
+    private fun showBinCount(convCount: Int, msgCount: Int) {
         val total = convCount + msgCount
         b.tvRecycleBinCount.text = when {
             total == 0   -> "Empty"
@@ -378,8 +431,16 @@ class SettingsFragment : Fragment() {
 
     private fun showRecycleBinDialog() {
         val ctx = requireContext()
-        val convs = RecycleBinStore.getAll(ctx)
-        val msgs  = RecycleBinStore.getMessages(ctx)
+        Thread {
+            val convs = RecycleBinStore.getAll(ctx)
+            val msgs  = RecycleBinStore.getMessages(ctx)
+            activity?.runOnUiThread { if (_b != null) showRecycleBinDialog(convs, msgs) }
+        }.start()
+    }
+
+    private fun showRecycleBinDialog(convs: List<com.nexlink.app.db.DeletedConversation>,
+                                     msgs: List<com.nexlink.app.db.DeletedMessage>) {
+        val ctx = requireContext()
         if (convs.isEmpty() && msgs.isEmpty()) {
             MaterialAlertDialogBuilder(ctx).setTitle("Recycle Bin").setMessage("The recycle bin is empty.")
                 .setPositiveButton("OK", null).show()
@@ -407,7 +468,7 @@ class SettingsFragment : Fragment() {
 
     private fun showBinSection(ctx: android.content.Context, entries: List<BinEntry>) {
         val now = System.currentTimeMillis()
-        fun daysLeft(at: Long) = (30 - ((now - at) / 86_400_000)).coerceAtLeast(0)
+        fun daysLeft(at: Long) = (RecycleBinStore.DAYS - ((now - at) / 86_400_000)).coerceAtLeast(0)
         val dp = ctx.resources.displayMetrics.density
 
         val container = android.widget.LinearLayout(ctx).apply {
@@ -445,12 +506,14 @@ class SettingsFragment : Fragment() {
                         NexPopup.show(row, listOf(
                             NexPopup.Item("Restore", R.drawable.ic_open_in_app) {
                                 dialog?.dismiss()
-                                RecycleBinStore.remove(ctx, d.threadId); refreshRecycleBinCount()
+                                Thread { RecycleBinStore.restoreConversation(ctx, d.threadId) }.start()
+                                refreshRecycleBinCount()
                                 Toast.makeText(ctx, "Conversation restored", Toast.LENGTH_SHORT).show()
                             },
                             NexPopup.Item("Delete permanently", R.drawable.ic_delete, isDestructive = true) {
                                 dialog?.dismiss()
-                                RecycleBinStore.remove(ctx, d.threadId); refreshRecycleBinCount()
+                                Thread { RecycleBinStore.purgeConversation(ctx, d.threadId) }.start()
+                                refreshRecycleBinCount()
                                 Toast.makeText(ctx, "Permanently deleted", Toast.LENGTH_SHORT).show()
                             }
                         ))
@@ -472,25 +535,20 @@ class SettingsFragment : Fragment() {
                         setTextColor(resources.getColor(R.color.accent, null))
                     })
                     row.setOnClickListener {
-                        NexPopup.show(row, listOf(
-                            NexPopup.Item("Delete permanently", R.drawable.ic_delete, isDestructive = true) {
+                        NexPopup.show(row, buildList {
+                            if (RecycleBinStore.canRestore(ctx)) add(NexPopup.Item("Restore", R.drawable.ic_open_in_app) {
                                 dialog?.dismiss()
-                                val remaining = RecycleBinStore.getMessages(ctx).filter { it.id != d.id }
-                                ctx.getSharedPreferences("nx_recycle_bin", android.content.Context.MODE_PRIVATE)
-                                    .edit().putString("deleted_msgs", org.json.JSONArray().apply {
-                                        remaining.forEach { m ->
-                                            put(org.json.JSONObject().apply {
-                                                put("id", m.id); put("threadId", m.threadId)
-                                                put("address", m.address); put("body", m.body)
-                                                put("timestamp", m.timestamp); put("isMms", m.isMms)
-                                                put("deletedAt", m.deletedAt)
-                                            })
-                                        }
-                                    }.toString()).apply()
+                                Thread { RecycleBinStore.restoreMessage(ctx, d.id) }.start()
+                                refreshRecycleBinCount()
+                                Toast.makeText(ctx, "Message restored", Toast.LENGTH_SHORT).show()
+                            })
+                            add(NexPopup.Item("Delete permanently", R.drawable.ic_delete, isDestructive = true) {
+                                dialog?.dismiss()
+                                Thread { RecycleBinStore.purgeMessage(ctx, d.id) }.start()
                                 refreshRecycleBinCount()
                                 Toast.makeText(ctx, "Message permanently deleted", Toast.LENGTH_SHORT).show()
-                            }
-                        ))
+                            })
+                        })
                     }
                 }
             }
@@ -527,7 +585,7 @@ class SettingsFragment : Fragment() {
         val btnSave      = dialogView.findViewById<android.widget.Button>(com.nexlink.app.R.id.btnSaveContact)
         val btnDelete    = dialogView.findViewById<android.widget.Button>(com.nexlink.app.R.id.btnDeleteContact)
 
-        val prefs = ctx.getSharedPreferences("nx_qr_contact", android.content.Context.MODE_PRIVATE)
+        val prefs = com.nexlink.app.vault.SecurePrefs.get(ctx, "nx_qr_contact")
         val emptyContact = mapOf("title" to "", "first" to "", "last" to "", "phone" to "", "email" to "")
         val contacts = loadQrContacts(prefs).toMutableList()
         if (contacts.isEmpty()) contacts.add(emptyContact)
@@ -689,6 +747,117 @@ class SettingsFragment : Fragment() {
     }
 
     // ── Dark mode ─────────────────────────────────────────────────────────────
+
+    // ── Private storage ───────────────────────────────────────────────────────
+
+    private fun progressDialog(text: String) = MaterialAlertDialogBuilder(requireContext())
+        .setMessage(text).setCancelable(false).show()
+
+    /** Passphrase prompt. [confirm] asks twice (for a new backup) and enforces 8+ characters. */
+    private fun askPassphrase(confirm: Boolean, then: (CharArray) -> Unit) {
+        val ctx = requireContext()
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        fun field(hint: String) = android.widget.EditText(ctx).apply {
+            this.hint = hint
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        }
+        val p1 = field("Passphrase")
+        val p2 = field("Same passphrase again")
+        val box = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(pad * 3 / 2, pad / 2, pad * 3 / 2, 0)
+            addView(p1); if (confirm) addView(p2)
+        }
+        val dlg = MaterialAlertDialogBuilder(ctx)
+            .setTitle(if (confirm) "Choose a passphrase" else "Backup passphrase")
+            .setMessage(if (confirm) "At least 8 characters. There is no way to recover it if it's lost." else null)
+            .setView(box)
+            .setPositiveButton("OK", null)
+            .setNegativeButton("Cancel", null)
+            .show()
+        dlg.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            val a = p1.text.toString()
+            when {
+                confirm && a.length < 8 -> p1.error = "At least 8 characters"
+                confirm && a != p2.text.toString() -> p2.error = "Doesn't match"
+                a.isEmpty() -> p1.error = "Enter the passphrase"
+                else -> { dlg.dismiss(); then(a.toCharArray()); p1.text.clear(); p2.text.clear() }
+            }
+        }
+    }
+
+    private fun refreshVault() {
+        val ctx = context ?: return
+        Thread {
+            val v = com.nexlink.app.vault.Vault
+            val mig = com.nexlink.app.vault.VaultMigration
+            val active = v.isActive(ctx)
+            val count = if (active) v.messageCount(ctx) else 0L
+            val left = if (active && com.nexlink.app.db.SmsHelper.isDefaultSmsApp(ctx)) mig.providerCount(ctx) else 0
+            activity?.runOnUiThread {
+                if (_b == null) return@runOnUiThread
+                b.tvVaultStatus.text = when {
+                    active          -> "Private storage: on"
+                    mig.isRunning() -> "Private storage: moving messages… ${mig.progress(ctx)}%"
+                    else            -> "Private storage: waiting"
+                }
+                b.tvVaultDetail.text = when {
+                    active && left > 0 -> "$count messages, encrypted. $left original copies are still in Android's database."
+                    active             -> "$count messages, encrypted. Nothing left in Android's database."
+                    mig.isRunning()    -> "Copying your messages in. You can keep using NexLink meanwhile."
+                    else               -> "Starts once NexLink is your default texting app."
+                }
+                b.btnRemoveCopies.visibility = if (active && left > 0) View.VISIBLE else View.GONE
+                b.btnRemoveCopies.text = "Remove $left copies from Android's messages"
+            }
+        }.start()
+    }
+
+    private fun confirmRemoveCopies() {
+        val ctx = requireContext()
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle("Remove the originals?")
+            .setMessage("Every text and MMS will be deleted from Android's shared message database. " +
+                "NexLink keeps its encrypted copy.\n\nAfter this, other apps — and Google's phone backup — " +
+                "can no longer see your messages. Making a locked backup first is a good idea.")
+            .setPositiveButton("Remove") { _, _ ->
+                val wait = progressDialog("Removing…")
+                Thread {
+                    val n = runCatching { com.nexlink.app.vault.VaultMigration.removeProviderCopies(ctx) }
+                    activity?.runOnUiThread {
+                        wait.dismiss()
+                        Toast.makeText(ctx, n.fold({ "Removed $it copies" }, { "Couldn't remove: ${it.message}" }), Toast.LENGTH_LONG).show()
+                        refreshVault()
+                    }
+                }.start()
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun confirmSwitchApp() {
+        val ctx = requireContext()
+        if (!com.nexlink.app.vault.Vault.isActive(ctx)) {
+            startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)); return
+        }
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle("Switch texting apps")
+            .setMessage("NexLink will first copy your messages back into Android's shared database so your next app can show them, then open Android's default-apps screen.\n\nEncrypted NexLink chats are copied as readable text.")
+            .setPositiveButton("Continue") { _, _ ->
+                val wait = progressDialog("Handing your messages over…")
+                Thread {
+                    val r = runCatching { com.nexlink.app.vault.VaultMigration.handBack(ctx) }
+                    activity?.runOnUiThread {
+                        wait.dismiss()
+                        r.onSuccess {
+                            Toast.makeText(ctx, "$it messages handed over. Now pick your new texting app.", Toast.LENGTH_LONG).show()
+                            startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+                        }.onFailure { Toast.makeText(ctx, "Couldn't hand over: ${it.message}", Toast.LENGTH_LONG).show() }
+                    }
+                }.start()
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
 
     // ── Security ──────────────────────────────────────────────────────────────
 

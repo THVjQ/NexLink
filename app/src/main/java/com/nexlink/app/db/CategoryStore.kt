@@ -11,7 +11,7 @@ object CategoryStore {
     private const val KEY   = "categories"
 
     fun getAll(ctx: Context): List<ChatCategory> {
-        val json = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val json = com.nexlink.app.vault.SecurePrefs.get(ctx, PREFS)
             .getString(KEY, null) ?: return emptyList()
         return try {
             val arr = JSONArray(json)
@@ -34,7 +34,7 @@ object CategoryStore {
             obj.put("threadIds", ids)
             arr.put(obj)
         }
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        com.nexlink.app.vault.SecurePrefs.get(ctx, PREFS).edit()
             .putString(KEY, arr.toString()).apply()
     }
 

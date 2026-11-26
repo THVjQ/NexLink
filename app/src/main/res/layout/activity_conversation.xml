@@ -46,6 +46,30 @@
             android:background="@color/divider"
             android:visibility="gone"/>
 
+        <!-- One-line encryption notice: security code changed, or messages failing to unlock.
+             Hidden while everything is fine; swipe or tap ✕ to dismiss. -->
+        <LinearLayout android:id="@+id/barSecurity"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical"
+            android:background="@color/surface"
+            android:paddingStart="14dp" android:paddingEnd="4dp" android:paddingVertical="4dp"
+            android:visibility="gone">
+            <TextView android:id="@+id/tvSecurityBar"
+                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:textColor="@color/text" android:textSize="12sp"/>
+            <TextView android:id="@+id/btnSecurityBarAction"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:padding="8dp" android:textStyle="bold"
+                android:textColor="@color/accent" android:textSize="12sp"
+                android:background="?attr/selectableItemBackground"/>
+            <TextView android:id="@+id/btnSecurityBarClose"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:padding="8dp" android:text="✕"
+                android:textColor="@color/muted" android:textSize="13sp"
+                android:contentDescription="Dismiss"
+                android:background="?attr/selectableItemBackground"/>
+        </LinearLayout>
+
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/recycler"
             android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
@@ -164,6 +188,24 @@
                 android:id="@+id/switchChatEncryption"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"/>
         </LinearLayout>
+
+        <Button android:id="@+id/btnVerifyCode"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Verify security code"
+            android:textSize="12sp"
+            android:layout_marginHorizontal="16dp"
+            android:backgroundTint="@color/surface2"
+            android:textColor="@color/accent"
+            android:visibility="gone"/>
+
+        <Button android:id="@+id/btnResetSecure"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Reset secure connection"
+            android:textSize="12sp"
+            android:layout_marginHorizontal="16dp"
+            android:backgroundTint="@color/surface2"
+            android:textColor="@color/accent"
+            android:visibility="gone"/>
 
         <Button android:id="@+id/btnResendKey"
             android:layout_width="match_parent" android:layout_height="wrap_content"

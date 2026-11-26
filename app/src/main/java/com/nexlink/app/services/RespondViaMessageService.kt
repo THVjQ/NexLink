@@ -10,7 +10,7 @@ class RespondViaMessageService : IntentService("RespondViaMessageService") {
         val body    = intent?.getStringExtra(Intent.EXTRA_TEXT) ?: return
         val address = intent.data?.schemeSpecificPart?.trimStart('/') ?: return
         if (body.isNotBlank() && address.isNotBlank()) {
-            SmsHelper.sendSms(this, address, body)
+            SmsHelper.sendText(this, address, body)
         }
     }
 }

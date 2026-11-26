@@ -219,6 +219,7 @@ class ConversationActivity : AppCompatActivity() {
             },
             onResend  = { msg -> resendMessage(msg) }
         )
+        adapter.onFixEncryption = { confirmResetSecure() }
         adapter.isRcsConversation = NotificationPrefs.isRcsEnabled(this)
         b.recycler.layoutManager = LinearLayoutManager(this).apply { stackFromEnd = true }
         b.recycler.adapter = adapter
@@ -351,8 +352,7 @@ class ConversationActivity : AppCompatActivity() {
                     CryptoStore.markKeySent(this, address)
                     CryptoStore.markInitiatedTo(this, address)
                     sendPromoIfEnabled()
-                    val pub = CryptoStore.getPublicKeyBytes(this)
-                    SmsHelper.sendSms(this, address, CryptoStore.buildKeyExchange(pub), -1)
+                    SmsHelper.sendSms(this, address, CryptoStore.buildKeyExchange(this, address), -1, store = false)
                     runOnUiThread { supportActionBar?.subtitle = "🔑 Key exchange sent…" }
                 }
                 else ->
@@ -432,8 +432,7 @@ class ConversationActivity : AppCompatActivity() {
                 CryptoStore.clearSession(this, address)
                 Thread {
                     sendPromoIfEnabled()
-                    val pub = CryptoStore.getPublicKeyBytes(this)
-                    SmsHelper.sendSms(this, address, CryptoStore.buildKeyExchange(pub), -1)
+                    SmsHelper.sendSms(this, address, CryptoStore.buildKeyExchange(this, address), -1, store = false)
                     CryptoStore.markKeySent(this, address)
                     CryptoStore.markInitiatedTo(this, address)
                     runOnUiThread { Toast.makeText(this, "Key exchange sent", Toast.LENGTH_SHORT).show() }
@@ -441,14 +440,16 @@ class ConversationActivity : AppCompatActivity() {
             }
         }
 
+        b.btnVerifyCode.setOnClickListener { showVerifyDialog() }
+        b.btnResetSecure.setOnClickListener { confirmResetSecure() }
+
         b.btnResendKey.setOnClickListener {
             Thread {
                 CryptoStore.markKeySent(this, address)
                 CryptoStore.markInitiatedTo(this, address)
-                val pub = CryptoStore.getPublicKeyBytes(this)
-                val token = CryptoStore.buildKeyExchange(pub)
+                val token = CryptoStore.buildKeyExchange(this, address)
                 sendPromoIfEnabled()
-                SmsHelper.sendSms(this, address, token, -1)
+                SmsHelper.sendSms(this, address, token, -1, store = false)
                 runOnUiThread { Toast.makeText(this, "Key exchange sent", Toast.LENGTH_SHORT).show() }
             }.start()
         }
@@ -574,6 +575,7 @@ class ConversationActivity : AppCompatActivity() {
         super.onResume()
         contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, smsObserver)
         contentResolver.registerContentObserver(android.net.Uri.parse("content://mms"), true, mmsObserver)
+        contentResolver.registerContentObserver(com.nexlink.app.vault.Vault.changeUri(this), true, smsObserver)
         val filter = IntentFilter("com.nexlink.app.SESSION_ESTABLISHED")
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(sessionReceiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
@@ -586,9 +588,12 @@ class ConversationActivity : AppCompatActivity() {
         // tapping the notification AND navigating here from the conversation list.
         if (address.isNotEmpty()) {
             SmsNotifier.clearPending(this, address)
-            SmsHelper.markRead(this, address)
-            ReadTracker.markRead(this, address)
-            if (threadId > 0) SmsHelper.markReadByThread(this, threadId)
+            val tid = threadId
+            Thread {   // the private store decrypts the thread to update it — keep it off the UI thread
+                SmsHelper.markRead(this, address)
+                ReadTracker.markRead(this, address)
+                if (tid > 0) SmsHelper.markReadByThread(this, tid)
+            }.start()
         }
     }
 
@@ -713,6 +718,112 @@ class ConversationActivity : AppCompatActivity() {
 
     // ── Messages ──────────────────────────────────────────────────────────────
 
+    // ── Encryption: safety codes, key-change and out-of-sync notices, reset ──────
+
+    private var lastFailedCount = 0
+
+    private fun securityBarPrefs() = com.nexlink.app.vault.SecurePrefs.get(this, "nx_security_bar")
+
+    /**
+     * One slim line above the chat, only when something needs attention:
+     *  - the contact's security code changed (new phone, reinstall — or someone in the middle);
+     *  - more than one message here couldn't be unlocked.
+     * Dismissing hides it until it happens again (a new key change, or another failure).
+     */
+    private fun refreshSecurityBar(msgs: List<com.nexlink.shared.SmsMessage>) {
+        if (isGroup || address.isEmpty()) { b.barSecurity.visibility = View.GONE; return }
+        val name = intent.getStringExtra("contact_name") ?: address
+        val failed = msgs.count { it.body == com.nexlink.app.receivers.UNREADABLE_MARKER }
+        lastFailedCount = failed
+        val dismissedAt = securityBarPrefs().getInt("fail_$address", 0)
+        when {
+            CryptoStore.keyChanged(this, address) -> {
+                b.tvSecurityBar.text = "🔑 $name's security code changed"
+                b.btnSecurityBarAction.text = "Verify"
+                b.btnSecurityBarAction.setOnClickListener { showVerifyDialog() }
+                b.btnSecurityBarClose.setOnClickListener {
+                    CryptoStore.dismissKeyChanged(this, address); b.barSecurity.visibility = View.GONE
+                }
+                b.barSecurity.visibility = View.VISIBLE
+            }
+            failed >= 2 && failed > dismissedAt -> {
+                b.tvSecurityBar.text = "🔒 Encryption out of sync"
+                b.btnSecurityBarAction.text = "Fix"
+                b.btnSecurityBarAction.setOnClickListener { confirmResetSecure() }
+                b.btnSecurityBarClose.setOnClickListener {
+                    securityBarPrefs().edit().putInt("fail_$address", failed).apply()
+                    b.barSecurity.visibility = View.GONE
+                }
+                b.barSecurity.visibility = View.VISIBLE
+            }
+            else -> b.barSecurity.visibility = View.GONE
+        }
+        b.btnVerifyCode.visibility = if (CryptoStore.safetyCode(this, address) != null) View.VISIBLE else View.GONE
+        b.btnResetSecure.visibility = if (CryptoStore.getSessionKey(this, address) != null) View.VISIBLE else View.GONE
+    }
+
+    private fun showVerifyDialog() {
+        val code = CryptoStore.safetyCode(this, address)
+        val name = intent.getStringExtra("contact_name") ?: address
+        if (code == null) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Security code not ready")
+                .setMessage("The code appears once both phones have swapped keys on NexLink 2.7 or newer. " +
+                    "If this chat was set up on an older version, tap Reset secure connection once.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val verified = CryptoStore.isVerified(this, address)
+        // Four rows of three groups reads more easily than one long line.
+        val groups = code.split(" ")
+        val pretty = groups.chunked(3).joinToString("\n") { it.joinToString("   ") }
+        val tv = android.widget.TextView(this).apply {
+            text = pretty
+            textSize = 20f
+            typeface = android.graphics.Typeface.MONOSPACE
+            gravity = android.view.Gravity.CENTER
+            setTextIsSelectable(true)
+            setPadding(48, 32, 48, 8)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(if (verified) "✅ Verified with $name" else "Verify with $name")
+            .setMessage("Compare these numbers with the ones on $name's phone, in person or on a call. " +
+                "If they match, nobody can be reading your encrypted messages in between.")
+            .setView(tv)
+            .setPositiveButton(if (verified) "Done" else "They match") { _, _ ->
+                if (!verified) {
+                    CryptoStore.setVerified(this, address, true)
+                    Toast.makeText(this, "Marked as verified", Toast.LENGTH_SHORT).show()
+                }
+                b.barSecurity.visibility = View.GONE
+            }
+            .setNeutralButton(if (verified) "Unverify" else "Not now") { _, _ ->
+                if (verified) CryptoStore.setVerified(this, address, false)
+            }
+            .show()
+    }
+
+    private fun confirmResetSecure() {
+        val name = intent.getStringExtra("contact_name") ?: address
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Reset secure connection?")
+            .setMessage("Sends $name a fresh encryption key and starts new message keys on both phones. " +
+                "Messages that already failed to unlock can't be recovered — ask $name to send them again.")
+            .setPositiveButton("Reset") { _, _ ->
+                Thread {
+                    val wire = CryptoStore.resetConnection(this, address)
+                    SmsHelper.sendSms(this, address, wire, -1, store = false)
+                    securityBarPrefs().edit().putInt("fail_$address", lastFailedCount).apply()
+                    runOnUiThread {
+                        b.barSecurity.visibility = View.GONE
+                        Toast.makeText(this, "New key sent to $name", Toast.LENGTH_SHORT).show()
+                        supportActionBar?.subtitle = "🔑 Key exchange sent…"
+                    }
+                }.start()
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
     private fun loadMessages() {
         if (!loading.compareAndSet(false, true)) return
         Thread {
@@ -720,9 +831,7 @@ class ConversationActivity : AppCompatActivity() {
             SmsHelper.fixStuckPendingMessages(this)
             // Auto-resolve thread ID for new group conversations
             if (threadId == 0L && isGroup) {
-                threadId = runCatching {
-                    android.provider.Telephony.Threads.getOrCreateThreadId(this, participants.toSet())
-                }.getOrDefault(0L)
+                threadId = SmsHelper.threadIdFor(this, participants)
             }
             val msgs = if (threadId > 0) SmsHelper.getMessagesByThread(this, threadId, address)
                        else SmsHelper.getMessages(this, address)
@@ -731,6 +840,7 @@ class ConversationActivity : AppCompatActivity() {
                 adapter.setData(msgs)
                 if (msgs.isNotEmpty()) b.recycler.scrollToPosition(adapter.itemCount - 1)
                 scheduleStuckSendCheck(msgs)
+                refreshSecurityBar(msgs)
             }
         }.start()
     }
@@ -773,12 +883,7 @@ class ConversationActivity : AppCompatActivity() {
                     val resolvedTid = SmsHelper.sendGroupText(this, threadId, participants, text, selectedSimId)
                     if (threadId == 0L && resolvedTid > 0L) threadId = resolvedTid
                 } else {
-                    val sessionKey   = CryptoStore.getSessionKey(this, address)
-                    val sessionReady = CryptoStore.isSessionReady(this, address)
-                    val encEnabled   = NotificationPrefs.isEncryptionEnabled(this)
-                    val outgoing = if (sessionKey != null && sessionReady && encEnabled)
-                        CryptoStore.encrypt(text, sessionKey) else text
-                    SmsHelper.sendSms(this, address, outgoing, selectedSimId)
+                    SmsHelper.sendText(this, address, text, selectedSimId)
                 }
                 runOnUiThread { loadMessages() }
             } catch (e: SecurityException) {
@@ -815,11 +920,18 @@ class ConversationActivity : AppCompatActivity() {
                         val resolvedTid = SmsHelper.sendGroupText(this, threadId, recipients, msg.body, selectedSimId)
                         if (threadId == 0L && resolvedTid > 0L) threadId = resolvedTid
                     }
+                    // In the private store the body is the plain text (re-encrypted as a new
+                    // message); before it, the body is already ciphertext and goes as-is.
+                    com.nexlink.app.vault.Vault.isActive(this) -> SmsHelper.sendText(this, address, msg.body, selectedSimId)
                     else -> SmsHelper.sendSms(this, address, msg.body, selectedSimId)
                 }
                 // Only once the retry is away — an MMS attachment lives in the parts of the failed
                 // row itself, so deleting first would take the media with it.
-                if (msg.id > 0) SmsHelper.deleteMessage(this, msg.id, msg.isMms)
+                if (msg.id > 0) {
+                    // The failed copy is replaced, not deleted by the user — don't put it in the bin.
+                    if (com.nexlink.app.vault.Vault.isActive(this)) com.nexlink.app.vault.Vault.purgeMessage(this, msg.id)
+                    else SmsHelper.deleteMessage(this, msg.id, msg.isMms)
+                }
                 runOnUiThread {
                     Toast.makeText(this, "Resending…", Toast.LENGTH_SHORT).show()
                     loadMessages()

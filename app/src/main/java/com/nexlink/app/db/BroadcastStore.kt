@@ -23,7 +23,7 @@ object BroadcastStore {
                          val sent: List<Sent> = emptyList())
 
     fun getAll(ctx: Context): List<Broadcast> {
-        val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+        val raw = com.nexlink.app.vault.SecurePrefs.get(ctx, PREFS).getString(KEY, null)
             ?: return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
@@ -71,6 +71,6 @@ object BroadcastStore {
                 b.sent.forEach { put(JSONObject().put("body", it.body).put("ts", it.timestamp).put("n", it.recipients)) }
             })
         })
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply()
+        com.nexlink.app.vault.SecurePrefs.get(ctx, PREFS).edit().putString(KEY, arr.toString()).apply()
     }
 }

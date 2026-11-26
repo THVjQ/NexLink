@@ -106,11 +106,7 @@ class BroadcastActivity : AppCompatActivity() {
                 try {
                     // Same rule as a 1:1 send: each copy is that person's own message, so it is
                     // encrypted for them when they have a NexLink session.
-                    val key = CryptoStore.getSessionKey(this, to)
-                    val out = if (key != null && CryptoStore.isSessionReady(this, to) &&
-                                  NotificationPrefs.isEncryptionEnabled(this))
-                                  CryptoStore.encrypt(text, key) else text
-                    SmsHelper.sendSms(this, to, out)
+                    SmsHelper.sendText(this, to, text)
                 } catch (_: Exception) { failed++ }
             }
             BroadcastStore.addSent(this, broadcastId, text, bc.members.size - failed)

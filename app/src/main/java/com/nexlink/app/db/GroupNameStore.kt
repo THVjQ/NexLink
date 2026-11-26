@@ -9,11 +9,11 @@ object GroupNameStore {
         participants.map { it.replace("\\s".toRegex(), "") }.sorted().joinToString(",")
 
     fun setName(ctx: Context, participants: List<String>, name: String) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        com.nexlink.app.vault.SecurePrefs.get(ctx, PREFS)
             .edit().putString(key(participants), name).apply()
     }
 
     fun getName(ctx: Context, participants: List<String>): String? =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        com.nexlink.app.vault.SecurePrefs.get(ctx, PREFS)
             .getString(key(participants), null)
 }

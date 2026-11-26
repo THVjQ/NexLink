@@ -28,7 +28,7 @@ class WearMessageDelegate : WearableListenerService() {
             val ctx     = applicationContext
             val sims    = SmsHelper.getSims(ctx)
             val subId   = if (simIdx in sims.indices) sims[simIdx].subscriptionId else -1
-            SmsHelper.sendSms(ctx, address, body, subId)
+            SmsHelper.sendText(ctx, address, body, subId)
             WearSync.pushConversations(ctx)
         } catch (_: Exception) {}
     }

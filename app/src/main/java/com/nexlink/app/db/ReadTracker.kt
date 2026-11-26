@@ -6,18 +6,18 @@ object ReadTracker {
     private const val PREFS = "nexlink_read"
 
     fun markRead(ctx: Context, address: String) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        com.nexlink.app.vault.SecurePrefs.get(ctx, PREFS)
             .edit().putLong(key(address), System.currentTimeMillis()).apply()
     }
 
     fun isLocallyRead(ctx: Context, address: String, lastMessageTimestamp: Long): Boolean {
-        val readAt = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val readAt = com.nexlink.app.vault.SecurePrefs.get(ctx, PREFS)
             .getLong(key(address), 0L)
         return readAt >= lastMessageTimestamp
     }
 
     fun invalidate(ctx: Context, address: String) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        com.nexlink.app.vault.SecurePrefs.get(ctx, PREFS)
             .edit().remove(key(address)).apply()
     }
 
