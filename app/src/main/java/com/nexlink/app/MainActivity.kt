@@ -216,14 +216,12 @@ class MainActivity : AppCompatActivity() {
         requestDefaultSmsRole()
     }
 
-    private fun promptDefaultDialerApp() {
-        val prefs = getSharedPreferences("nexlink_prefs", MODE_PRIVATE)
-        if (isDefaultDialer() || prefs.getBoolean("dialer_prompt_shown", false)) {
-            requestMissingPermissions(); return
-        }
-        prefs.edit().putBoolean("dialer_prompt_shown", true).apply()
-        if (!requestDefaultDialerRole()) requestMissingPermissions()
-    }
+    /**
+     * NexLink no longer asks to become the default phone app on its own — it's a messaging app
+     * first, and a second "set as default" prompt straight after the texting one was unwanted.
+     * Someone who wants it can still choose NexLink in Android's default-apps settings.
+     */
+    private fun promptDefaultDialerApp() = requestMissingPermissions()
 
     private fun isDefaultSmsApp() = com.nexlink.app.db.SmsHelper.isDefaultSmsApp(this)
 
