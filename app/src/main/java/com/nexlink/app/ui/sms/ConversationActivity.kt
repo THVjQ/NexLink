@@ -841,7 +841,7 @@ class ConversationActivity : AppCompatActivity() {
             // straight away, then swap in the whole history once it has been decrypted.
             val notice = Runnable { if (adapter.itemCount == 0) b.tvChatLoading.visibility = View.VISIBLE }
             if (firstLoad) runOnUiThread {
-                b.tvChatLoading.text = if (inVault) "Decrypting messages…" else "Loading messages…"
+                b.tvChatLoading.text = "Decrypting messages…"
                 b.tvChatLoading.postDelayed(notice, 200)
             }
             if (inVault && firstLoad && threadId > 0 && !vault.isCached(threadId)) {

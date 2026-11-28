@@ -144,7 +144,7 @@ class SmsFragment : Fragment() {
         // A small "Decrypting messages…" line instead of a spinner — and only if the list is
         // still empty after a moment, so a fast load shows nothing at all.
         val notice = Runnable { if (_b != null && allConversations.isEmpty()) b.tvLoading.visibility = View.VISIBLE }
-        b.tvLoading.text = if (com.nexlink.app.vault.Vault.isActive(ctx)) "Decrypting messages…" else "Loading messages…"
+        b.tvLoading.text = "Decrypting messages…"
         b.tvLoading.postDelayed(notice, 200)
         Thread {
             val convs = SmsHelper.getConversations(ctx)
