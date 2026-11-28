@@ -54,9 +54,6 @@ class CallsFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        b.btnSetDefaultDialer.setOnClickListener {
-            (activity as? com.nexlink.app.MainActivity)?.requestDefaultDialerRole()
-        }
         b.btnDialpad.setOnClickListener {
             startActivity(Intent(requireContext(), DialerActivity::class.java))
         }

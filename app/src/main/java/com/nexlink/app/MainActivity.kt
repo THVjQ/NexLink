@@ -58,10 +58,6 @@ class MainActivity : AppCompatActivity() {
         promptDefaultDialerApp()
     }
 
-    private val dialerRoleLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { requestMissingPermissions() }
-
     private val permissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { afterPermissions() }
@@ -227,20 +223,6 @@ class MainActivity : AppCompatActivity() {
 
     fun isDefaultDialer() =
         getSystemService(TelecomManager::class.java)?.defaultDialerPackage == packageName
-
-    /** Returns false when no prompt could be shown, so the caller can carry on. */
-    fun requestDefaultDialerRole(): Boolean {
-        val intent = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-            val rm = getSystemService(android.app.role.RoleManager::class.java)
-            if (rm == null || !rm.isRoleAvailable(android.app.role.RoleManager.ROLE_DIALER) ||
-                rm.isRoleHeld(android.app.role.RoleManager.ROLE_DIALER)) return false
-            rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_DIALER)
-        } else {
-            Intent(TelecomManager.ACTION_CHANGE_DEFAULT_DIALER)
-                .putExtra(TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, packageName)
-        }
-        return try { dialerRoleLauncher.launch(intent); true } catch (_: Exception) { false }
-    }
 
     fun requestDefaultSmsRole() {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
