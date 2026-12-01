@@ -62,6 +62,14 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { afterPermissions() }
 
+    override fun onStart() {
+        super.onStart()
+        // The boot receiver can't start the bridge service on Android 15+, so opening the app is
+        // what brings it back after a reboot. Starting from a visible activity is always allowed;
+        // start() itself does nothing unless the bridge is switched on and linked.
+        runCatching { com.nexlink.app.services.BridgePollingService.start(this) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         applyDarkMode()
         super.onCreate(savedInstanceState)

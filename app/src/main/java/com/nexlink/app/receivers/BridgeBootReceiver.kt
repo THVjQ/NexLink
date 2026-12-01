@@ -8,13 +8,17 @@ import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import com.nexlink.app.db.BridgePrefs
 import com.nexlink.app.services.BridgePollAlarm
-import com.nexlink.app.services.BridgePollingService
 import com.nexlink.app.services.BridgeWatchdogWorker
 
 /**
- * Restarts the bridge after a reboot (§7d) — only when the feature is enabled, linked, and the
- * POST_NOTIFICATIONS permission is granted (starting the FGS without it would crash on 13+).
- * Also re-arms the watchdog. Does nothing on a fresh install where the bridge is off.
+ * Brings the bridge back after a reboot (§7d) — only when the feature is enabled, linked, and the
+ * POST_NOTIFICATIONS permission is granted. Does nothing on a fresh install where the bridge is off.
+ *
+ * It deliberately does NOT start [BridgePollingService]. Android 15 forbids BOOT_COMPLETED receivers
+ * from starting a `dataSync` foreground service (the service falls back to that type), and Play
+ * flags it as a crash. Instead the Doze alarm and the WorkManager watchdog keep messages moving —
+ * both run [BridgePollingService.pollOnce] without the service — and the service itself comes back
+ * the next time NexLink is opened ([com.nexlink.app.MainActivity.onStart]).
  */
 class BridgeBootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
@@ -30,9 +34,6 @@ class BridgeBootReceiver : BroadcastReceiver() {
         if (!notifOk) return
 
         BridgeWatchdogWorker.schedule(ctx)
-        BridgePollingService.start(ctx)
-        // Belt and braces: onStartCommand arms this too, but a boot where the FGS fails to come up
-        // would otherwise leave no wake source at all.
         BridgePollAlarm.arm(ctx)
     }
 }
