@@ -250,6 +250,9 @@ class NexLinkNotificationListener : NotificationListenerService() {
 
         if (pkg !in NotificationStore.watchedPackages) return
 
+        // Social Inbox switched off: leave other apps' notifications completely alone.
+        if (!NotificationPrefs.isInboxEnabled(ctx)) return
+
         // Skip persistent foreground-service / ongoing notifications (Signal's call service, etc.)
         if (sbn.isOngoing) return
 

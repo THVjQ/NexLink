@@ -38,6 +38,7 @@ class NexLinkAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         if (!SentCaptureDisclosure.hasConsent(this)) return
+        if (!NotificationPrefs.isInboxEnabled(applicationContext)) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg !in NotificationStore.watchedPackages) return
 

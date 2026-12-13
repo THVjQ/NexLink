@@ -258,8 +258,28 @@
             android:orientation="vertical" android:background="@drawable/bg_card" android:padding="14dp"
             android:layout_marginBottom="8dp">
 
-            <!-- Suppress source notifications -->
+            <!-- Social Inbox master switch (off by default) -->
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:gravity="center_vertical" android:padding="8dp">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:orientation="vertical">
+                    <TextView android:text="Social Inbox"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textColor="@color/text" android:textSize="14sp"/>
+                    <TextView android:text="Adds an Inbox tab showing WhatsApp, Signal, Telegram and Messenger messages. Needs Notification Access."
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textColor="@color/muted" android:textSize="11sp"
+                        android:layout_marginTop="2dp"/>
+                </LinearLayout>
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/switchInbox"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"/>
+            </LinearLayout>
+
+            <!-- Suppress source notifications -->
+            <LinearLayout android:id="@+id/rowSuppressSource"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="horizontal" android:gravity="center_vertical" android:padding="8dp">
                 <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
                     android:layout_weight="1" android:orientation="vertical">
@@ -278,7 +298,8 @@
             </LinearLayout>
 
             <!-- Suppress call notifications from social apps -->
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            <LinearLayout android:id="@+id/rowSuppressCallNotifs"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="horizontal" android:gravity="center_vertical" android:padding="8dp">
                 <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
                     android:layout_weight="1" android:orientation="vertical">
@@ -297,7 +318,8 @@
             </LinearLayout>
 
             <!-- Voice message pass-through -->
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            <LinearLayout android:id="@+id/rowPassThroughMedia"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="horizontal" android:gravity="center_vertical" android:padding="8dp">
                 <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
                     android:layout_weight="1" android:orientation="vertical">
@@ -318,7 +340,8 @@
         </LinearLayout>
 
         <!-- Social Platforms (collapsible) -->
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        <LinearLayout android:id="@+id/rowSocialsHeader"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal" android:gravity="center_vertical"
             android:layout_marginBottom="8dp" android:layout_marginTop="12dp">
             <TextView android:text="SOCIAL PLATFORMS" android:textSize="11sp" android:textStyle="bold"

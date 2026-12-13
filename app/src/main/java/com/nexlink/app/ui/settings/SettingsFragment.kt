@@ -213,6 +213,25 @@ class SettingsFragment : Fragment() {
             NotificationPrefs.setKeyExchangePromoEnabled(ctx, isChecked)
         }
 
+        // Social Inbox master switch
+        b.switchInbox.isChecked = NotificationPrefs.isInboxEnabled(ctx)
+        applyInboxVisibility()
+        b.switchInbox.setOnCheckedChangeListener { _, isChecked ->
+            NotificationPrefs.setInboxEnabled(ctx, isChecked)
+            applyInboxVisibility()
+            (activity as? com.nexlink.app.MainActivity)?.refreshInboxTab()
+            if (isChecked && !hasNotificationAccess()) {
+                MaterialAlertDialogBuilder(ctx)
+                    .setTitle("Allow Notification Access")
+                    .setMessage("The Inbox reads WhatsApp, Signal, Telegram and Messenger notifications.\n\nTap Grant, then enable NexLink in the list.")
+                    .setPositiveButton("Grant") { _, _ ->
+                        startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    }
+                    .setNegativeButton("Not Now", null)
+                    .show()
+            }
+        }
+
         // Suppress-source toggle
         b.switchSuppressSource.isChecked = NotificationPrefs.isSuppressSourceEnabled(ctx)
         b.switchSuppressSource.setOnCheckedChangeListener { _, isChecked ->
@@ -316,6 +335,23 @@ class SettingsFragment : Fragment() {
             "$total events · sent ${com.nexlink.app.db.DebugLog.count(ctx, com.nexlink.app.db.DebugLog.CAT_SENT)}, " +
             "received ${com.nexlink.app.db.DebugLog.count(ctx, com.nexlink.app.db.DebugLog.CAT_RECEIVED)}, " +
             "shown ${com.nexlink.app.db.DebugLog.count(ctx, com.nexlink.app.db.DebugLog.CAT_SHOWN)}"
+    }
+
+    private fun hasNotificationAccess(): Boolean {
+        val ctx = context ?: return false
+        val enabled = Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners") ?: ""
+        return android.content.ComponentName(ctx, NexLinkNotificationListener::class.java).flattenToString() in enabled
+    }
+
+    /** The social-app settings only mean anything while the Social Inbox is on. */
+    private fun applyInboxVisibility() {
+        val on = NotificationPrefs.isInboxEnabled(requireContext())
+        val vis = if (on) View.VISIBLE else View.GONE
+        listOf(b.rowSuppressSource, b.rowSuppressCallNotifs, b.rowPassThroughMedia,
+            b.rowSocialsHeader, b.btnNotifAccess, b.statusNotif.parent as View,
+            b.btnAccessibility, b.statusAccessibility.parent as View).forEach { it.visibility = vis }
+        if (!on) b.cardSocialPlatforms.visibility = View.GONE
+        else if (socialsExpanded) b.cardSocialPlatforms.visibility = View.VISIBLE
     }
 
     override fun onResume() {

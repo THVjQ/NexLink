@@ -109,7 +109,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         handleSocialNotifTap(intent)
+        refreshInboxTab()
         val startNav = intent.getIntExtra("navigate_to", R.id.nav_sms)
+            .let { if (it == R.id.nav_inbox && !inboxOn()) R.id.nav_sms else it }
         // Load the initial fragment directly so there is never a double-load or Z-order race.
         loadFragment(when (startNav) {
             R.id.nav_inbox    -> inboxFragment
@@ -120,6 +122,15 @@ class MainActivity : AppCompatActivity() {
         })
         currentNavId = startNav
         binding.bottomNav.selectedItemId = startNav
+    }
+
+    private fun inboxOn() = NotificationPrefs.isInboxEnabled(this)
+
+    /** Shows the Inbox tab only while the Social Inbox is switched on in Settings. */
+    fun refreshInboxTab() {
+        val on = inboxOn()
+        binding.bottomNav.menu.findItem(R.id.nav_inbox)?.isVisible = on
+        if (!on) navHistory.removeAll { it == R.id.nav_inbox }
     }
 
     @Deprecated("Deprecated in Java")
@@ -143,7 +154,7 @@ class MainActivity : AppCompatActivity() {
         if (intent.getBooleanExtra(com.nexlink.app.ui.SentCaptureDisclosure.EXTRA_SHOW, false))
             com.nexlink.app.ui.SentCaptureDisclosure.show(this)
         val navTo = intent.getIntExtra("navigate_to", -1)
-        if (navTo != -1) binding.bottomNav.selectedItemId = navTo
+        if (navTo != -1 && !(navTo == R.id.nav_inbox && !inboxOn())) binding.bottomNav.selectedItemId = navTo
     }
 
     private fun handleSocialNotifTap(intent: Intent) {
@@ -188,12 +199,14 @@ class MainActivity : AppCompatActivity() {
 
     /** Last steps of first launch: the sent-capture disclosure (once), then notification access. */
     private fun afterPermissions() {
+        if (!inboxOn()) return   // both remaining steps are for the Social Inbox only
         if (com.nexlink.app.ui.SentCaptureDisclosure.takeLaunchOffer(this))
             com.nexlink.app.ui.SentCaptureDisclosure.show(this) { promptNotificationAccess() }
         else promptNotificationAccess()
     }
 
     private fun promptNotificationAccess() {
+        if (!inboxOn()) return   // only the Social Inbox needs it, and that starts switched off
         val enabled = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: ""
         val comp = ComponentName(this, NexLinkNotificationListener::class.java).flattenToString()
         if (comp in enabled) return

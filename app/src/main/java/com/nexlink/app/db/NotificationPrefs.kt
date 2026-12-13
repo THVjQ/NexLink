@@ -15,6 +15,16 @@ object NotificationPrefs {
             .edit().putBoolean("mute_$platform", muted).apply()
     }
 
+    /** Social Inbox: the Inbox tab and capturing other apps' notifications. Off until turned on. */
+    fun isInboxEnabled(ctx: Context): Boolean =
+        com.nexlink.app.vault.SecurePrefs.get(ctx, PREFS)
+            .getBoolean("inbox_enabled", false)
+
+    fun setInboxEnabled(ctx: Context, enabled: Boolean) {
+        com.nexlink.app.vault.SecurePrefs.get(ctx, PREFS)
+            .edit().putBoolean("inbox_enabled", enabled).apply()
+    }
+
     fun isSuppressSourceEnabled(ctx: Context): Boolean =
         com.nexlink.app.vault.SecurePrefs.get(ctx, PREFS)
             .getBoolean(KEY_SUPPRESS_SOURCE, true)
