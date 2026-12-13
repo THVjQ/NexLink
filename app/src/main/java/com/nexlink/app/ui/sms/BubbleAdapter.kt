@@ -202,6 +202,7 @@ class BubbleAdapter(
         val btnTranscript: TextView?   = v.findViewById(R.id.btnTranscript)
         val tvTranscript:  TextView?   = v.findViewById(R.id.tvTranscript)
         val failedRow:     View?       = v.findViewById(R.id.llFailed)
+        val reactions:     TextView?   = v.findViewById(R.id.tvReactions)
         val tvFailed:      TextView?   = v.findViewById(R.id.tvFailed)
         val btnResend:     View?       = v.findViewById(R.id.btnResend)
     }
@@ -300,6 +301,42 @@ class BubbleAdapter(
     /** Set by the conversation screen: resets this chat's secure connection. */
     var onFixEncryption: (() -> Unit)? = null
 
+    /** Reactions: shown only where [canReact] says the chat is encrypted and 1:1. */
+    var canReact: () -> Boolean = { false }
+    var onReact: ((m: SmsMessage, body: String, emoji: String?) -> Unit)? = null
+    private var reactionEntries: Map<String, com.nexlink.app.db.Reactions.Entry> = emptyMap()
+    private var reactionsByMsg: Map<Long, com.nexlink.app.db.Reactions.Entry> = emptyMap()
+
+    /** Call after [setData] with this chat's reactions. */
+    fun setReactions(ctx: Context, entries: Map<String, com.nexlink.app.db.Reactions.Entry>) {
+        reactionEntries = entries
+        val byMsg = if (entries.isEmpty()) emptyMap() else com.nexlink.app.db.Reactions.assign(entries,
+            allMessages.filter { !it.isMms && !CryptoStore.isKeyExchange(it.body) }
+                .map { Triple(it.id, it.timestamp, decryptBody(ctx, it)) })
+        if (byMsg == reactionsByMsg) return
+        reactionsByMsg = byMsg
+        notifyDataSetChanged()
+    }
+
+    private fun bindReactions(tv: TextView?, m: SmsMessage) {
+        tv ?: return
+        val label = reactionsByMsg[m.id]?.let { com.nexlink.app.db.Reactions.label(it) }
+        tv.text = label ?: ""
+        tv.visibility = if (label != null) View.VISIBLE else View.GONE
+    }
+
+    private fun showReactPicker(anchor: View, m: SmsMessage, body: String) {
+        val mine = reactionsByMsg[m.id]?.mine
+        NexPopup.show(anchor, buildList {
+            com.nexlink.app.db.Reactions.CHOICES.forEach { e ->
+                add(NexPopup.Item(if (e == mine) "$e  ✓" else e, 0) { onReact?.invoke(m, body, if (e == mine) null else e) })
+            }
+            if (mine != null) add(NexPopup.Item("Remove reaction", R.drawable.ic_clear, isDestructive = true) {
+                onReact?.invoke(m, body, null)
+            })
+        })
+    }
+
     private fun bindMsg(h: MsgVH, m: SmsMessage) {
         val ctx = h.itemView.context
 
@@ -323,6 +360,7 @@ class BubbleAdapter(
             h.btnPlay?.visibility = View.GONE
             h.btnTranscript?.visibility = View.GONE
             h.tvTranscript?.visibility = View.GONE
+            h.reactions?.visibility = View.GONE
             h.bubble.setOnLongClickListener(null)
             h.itemView.setOnLongClickListener(null)
             return
@@ -342,6 +380,7 @@ class BubbleAdapter(
             h.btnPlay?.visibility = View.GONE
             h.btnTranscript?.visibility = View.GONE
             h.tvTranscript?.visibility = View.GONE
+            h.reactions?.visibility = View.GONE
             h.bubble.setOnLongClickListener(null)
             h.itemView.setOnLongClickListener(null)
             return
@@ -356,6 +395,7 @@ class BubbleAdapter(
         bindStatus(h.status, m)
         bindPcSent(h.pcSent, ctx, m)
         bindFailed(h.failedRow, h.tvFailed, h.btnResend, h.bubble, m)
+        bindReactions(h.reactions, m)
 
         // File attachment (non-image, non-video, non-voice MMS) → tap to open
         val isFileMms = m.isMms && m.mediaUri != null && !m.isVoice &&
@@ -542,6 +582,8 @@ class BubbleAdapter(
     private fun showMenu(anchor: View, m: SmsMessage, displayBody: String = m.body) {
         val ctx = anchor.context
         NexPopup.show(anchor, buildList {
+            if (displayBody.isNotBlank() && !m.isMms && !displayBody.startsWith("🔒") && onReact != null && canReact())
+                add(NexPopup.Item("React", R.drawable.ic_emoji) { showReactPicker(anchor, m, displayBody) })
             if (displayBody.isNotBlank()) add(NexPopup.Item("Copy text", R.drawable.ic_edit) {
                 com.nexlink.app.ui.ClipboardGuard.copyText(ctx, displayBody)
                 Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()

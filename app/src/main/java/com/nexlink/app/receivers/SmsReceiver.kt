@@ -77,6 +77,19 @@ class SmsReceiver : BroadcastReceiver() {
                                     sender, "Duplicate encrypted SMS dropped")
                                 continue
                             }
+                            // A reaction is protocol inside the encryption, not a chat message:
+                            // record it, tell the user, store nothing. Only ever accepted encrypted.
+                            if (opened is CryptoStore.Incoming.Text && opened.wasEncrypted) {
+                                val r = com.nexlink.app.db.Reactions.parse(opened.text)
+                                if (r != null) {
+                                    com.nexlink.app.db.Reactions.set(context, sender, r.ref, r.emoji, fromMe = false)
+                                    CryptoStore.markSessionReady(context, sender)
+                                    com.nexlink.app.db.DebugLog.log(context, com.nexlink.app.db.DebugLog.CAT_RECEIVED,
+                                        sender, "Reaction received · 🔒 encrypted")
+                                    if (r.emoji != null) SmsNotifier.notify(context, sender, r.human)
+                                    continue
+                                }
+                            }
                             val inVault = com.nexlink.app.vault.Vault.isActive(context)
                             val (text, encrypted, unreadable) = when (opened) {
                                 is CryptoStore.Incoming.Text -> Triple(opened.text, opened.wasEncrypted, false)

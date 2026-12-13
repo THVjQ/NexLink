@@ -220,6 +220,9 @@ class ConversationActivity : AppCompatActivity() {
             onResend  = { msg -> resendMessage(msg) }
         )
         adapter.onFixEncryption = { confirmResetSecure() }
+        adapter.canReact = { !isGroup && address.isNotEmpty() &&
+            NotificationPrefs.isEncryptionEnabled(this) && CryptoStore.isSessionReady(this, address) }
+        adapter.onReact = { _, body, emoji -> sendReaction(body, emoji) }
         adapter.isRcsConversation = NotificationPrefs.isRcsEnabled(this)
         b.recycler.layoutManager = LinearLayoutManager(this).apply { stackFromEnd = true }
         b.recycler.adapter = adapter
@@ -824,6 +827,29 @@ class ConversationActivity : AppCompatActivity() {
             .setNegativeButton("Cancel", null).show()
     }
 
+    /**
+     * Sends a reaction as an encrypted message. Never falls back to plain SMS: if the chat can't
+     * encrypt right now, nothing is sent and nothing is recorded.
+     */
+    private fun sendReaction(body: String, emoji: String?) {
+        val addr = address
+        Thread {
+            val wire = CryptoStore.outgoing(this, addr, com.nexlink.app.db.Reactions.payload(emoji, body))
+            if (wire == null) {
+                runOnUiThread {
+                    android.widget.Toast.makeText(this,
+                        "Reactions need an encrypted chat with another NexLink user",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+                return@Thread
+            }
+            val id = SmsHelper.sendSms(this, addr, wire, selectedSimId, store = false, encrypted = true)
+            if (id == -1L && androidx.core.content.ContextCompat.checkSelfPermission(this,
+                    android.Manifest.permission.SEND_SMS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return@Thread
+            com.nexlink.app.db.Reactions.set(this, addr, com.nexlink.app.db.Reactions.ref(body), emoji, fromMe = true)
+        }.start()
+    }
+
     private fun loadMessages() {
         if (!loading.compareAndSet(false, true)) return
         Thread {
@@ -855,6 +881,8 @@ class ConversationActivity : AppCompatActivity() {
             }
             val msgs = if (threadId > 0) SmsHelper.getMessagesByThread(this, threadId, address)
                        else SmsHelper.getMessages(this, address)
+            val reactions = if (!isGroup && address.isNotEmpty())
+                com.nexlink.app.db.Reactions.forChat(this, address) else emptyMap()
             runOnUiThread {
                 loading.set(false)
                 b.tvChatLoading.removeCallbacks(notice)
@@ -867,6 +895,7 @@ class ConversationActivity : AppCompatActivity() {
                 val atBottom = firstLoad || lm == null || adapter.itemCount == 0 ||
                     lm.findLastVisibleItemPosition() >= adapter.itemCount - 2
                 adapter.setData(msgs)
+                adapter.setReactions(this, reactions)
                 if (msgs.isNotEmpty() && atBottom) b.recycler.scrollToPosition(adapter.itemCount - 1)
                 scheduleStuckSendCheck(msgs)
                 refreshSecurityBar(msgs)

@@ -36,7 +36,7 @@ object NexPopup {
             val row = inf.inflate(R.layout.item_popup_menu, root, false)
             val icon  = row.findViewById<ImageView>(R.id.menuIcon)
             val label = row.findViewById<TextView>(R.id.menuLabel)
-            icon.setImageResource(item.iconRes)
+            if (item.iconRes != 0) icon.setImageResource(item.iconRes) else icon.visibility = View.GONE
             label.text = item.label
             if (item.isDestructive) {
                 val red = ContextCompat.getColor(ctx, android.R.color.holo_red_light)
