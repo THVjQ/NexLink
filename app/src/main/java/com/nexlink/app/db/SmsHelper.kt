@@ -251,7 +251,48 @@ object SmsHelper {
                 sim.number?.trim()?.takeIf { it.isNotBlank() }?.let { keys += addressKey(it) }
             }
         } catch (_: Exception) {}
+        keys += learnedSelfKeys(ctx)
         return keys
+    }
+
+    // ── This phone's own number, learned from incoming MMS ───────────────────
+    //
+    // Many SIMs don't store their own number, and READ_PHONE_STATE is never asked for, so
+    // getSims() usually can't say which address on an MMS is "us". Left in, our own number
+    // turns a 1:1 picture message into a two-person "group" — stored in a chat the
+    // notification doesn't open, so the photo looks lost. An MMS addressed to exactly one
+    // recipient was addressed to this phone, which tells us our number.
+
+    private const val SELF_PREFS = "nexlink_self_numbers"
+
+    private fun learnedSelfKeys(ctx: Context): Set<String> =
+        runCatching { com.nexlink.app.vault.SecurePrefs.get(ctx, SELF_PREFS).getStringSet("keys", emptySet()) ?: emptySet() }
+            .getOrDefault(emptySet())
+
+    private fun learnSelf(ctx: Context, address: String) {
+        val k = addressKey(address)
+        val have = learnedSelfKeys(ctx)
+        if (k in have) return
+        runCatching {
+            com.nexlink.app.vault.SecurePrefs.get(ctx, SELF_PREFS).edit()
+                .putStringSet("keys", have + k).apply()
+        }
+    }
+
+    /**
+     * Everyone in an incoming MMS conversation except this phone: the sender, plus the other
+     * recipients. [recipients] is the To + Cc list exactly as the PDU carries it (it includes us).
+     */
+    fun mmsParticipants(ctx: Context, sender: String?, recipients: List<String>): List<String> {
+        val clean = recipients.map { it.substringBefore("/TYPE=").trim() }
+            .filter { it.isNotBlank() && it != "insert-address-token" }
+        val senderKey = sender?.let { addressKey(it) }
+        val toUs = clean.filter { addressKey(it) != senderKey }.distinctBy { addressKey(it) }
+        // Exactly one recipient: it's us. Remember it so group messages can drop it too.
+        if (toUs.size == 1) learnSelf(ctx, toUs[0])
+        val self = selfAddressKeys(ctx)
+        val others = if (toUs.size == 1) emptyList() else toUs.filter { addressKey(it) !in self }
+        return (listOfNotNull(sender?.takeIf { it.isNotBlank() }) + others).distinctBy { addressKey(it) }
     }
 
     private fun getConversationsFallback(ctx: Context, limit: Int): List<Conversation> {

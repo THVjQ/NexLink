@@ -293,7 +293,7 @@ class ConversationActivity : AppCompatActivity() {
             SmsHelper.markRead(this, address)
         }
         ReadTracker.markRead(this, address)
-        SmsNotifier.clearPending(this, address)
+        SmsNotifier.clearPending(this, SmsNotifier.keyFor(address, threadId, isGroup))
     }
 
     private fun applyCustomWallpaper() {
@@ -587,7 +587,7 @@ class ConversationActivity : AppCompatActivity() {
         // Dismiss the SMS notification whenever the chat is visible — covers both
         // tapping the notification AND navigating here from the conversation list.
         if (address.isNotEmpty()) {
-            SmsNotifier.clearPending(this, address)
+            SmsNotifier.clearPending(this, SmsNotifier.keyFor(address, threadId, isGroup))
             val tid = threadId
             Thread {   // the private store decrypts the thread to update it — keep it off the UI thread
                 SmsHelper.markRead(this, address)

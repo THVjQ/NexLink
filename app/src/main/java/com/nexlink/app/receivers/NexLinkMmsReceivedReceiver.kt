@@ -52,27 +52,36 @@ class NexLinkMmsReceivedReceiver : MmsReceivedReceiver() {
         // content was detected — these are usually read-receipts or delivery reports.
         if (sender == "Unknown" && label == "📎 MMS") return
 
-        if (com.nexlink.app.vault.Vault.isActive(ctx)) moveToVault(ctx, id, sender)
+        val recipients = mutableListOf<String>()
+        ctx.contentResolver.query(Uri.parse("content://mms/$id/addr"), arrayOf("address"),
+            "type = 151 OR type = 130", null, null)?.use { c ->
+            while (c.moveToNext()) c.getString(0)?.let { recipients += it }
+        }
+        val people = com.nexlink.app.db.SmsHelper.mmsParticipants(
+            ctx, sender.takeIf { it != "Unknown" }, recipients)
 
-        SmsNotifier.notify(ctx, sender, label)
+        if (com.nexlink.app.vault.Vault.isActive(ctx)) {
+            val tid = moveToVault(ctx, id, sender, people)
+            SmsNotifier.notify(ctx, sender, label, tid, people)
+        } else {
+            // Android's database files it by its own thread — open that one, not a guess.
+            val tid = runCatching {
+                ctx.contentResolver.query(Uri.parse("content://mms/$id"), arrayOf("thread_id"), null, null, null)
+                    ?.use { if (it.moveToFirst()) it.getLong(0) else 0L }
+            }.getOrNull() ?: 0L
+            SmsNotifier.notify(ctx, sender, label, tid, people)
+        }
     }
 
     /**
      * This download path (android-smsmms) always writes into Android's database first. With the
      * private store on, copy the message into it and delete the original straight away.
      */
-    private fun moveToVault(ctx: Context, id: Long, sender: String) {
-        runCatching {
+    /** Returns the private-store thread the message went into, or 0 if the move failed. */
+    private fun moveToVault(ctx: Context, id: Long, sender: String, people: List<String>): Long {
+        return runCatching {
             val v = com.nexlink.app.vault.Vault
-            val self = com.nexlink.app.db.SmsHelper.getSims(ctx).mapNotNull { it.number?.let { n -> v.addressKey(n) } }.toSet()
-            val people = mutableListOf<String>()
-            ctx.contentResolver.query(Uri.parse("content://mms/$id/addr"), arrayOf("address"),
-                "type = 137 OR type = 151 OR type = 130", null, null)?.use { c ->
-                while (c.moveToNext()) c.getString(0)?.substringBefore("/TYPE=")?.trim()
-                    ?.takeIf { it.isNotBlank() && it != "insert-address-token" && v.addressKey(it) !in self }
-                    ?.let { people += it }
-            }
-            if (people.isEmpty() && sender != "Unknown") people += sender
+            if (people.isEmpty()) return 0L
             val texts = mutableListOf<String>()
             val parts = mutableListOf<com.nexlink.app.vault.Vault.Part>()
             ctx.contentResolver.query(Uri.parse("content://mms/$id/part"),
@@ -86,11 +95,14 @@ class NexLinkMmsReceivedReceiver : MmsReceivedReceiver() {
                     parts += com.nexlink.app.vault.Vault.Part(com.nexlink.app.vault.VaultMediaProvider.save(ctx, bytes), ct, c.getString(2))
                 }
             }
-            v.add(ctx, com.nexlink.app.vault.Vault.Msg(0, v.threadFor(ctx, people.distinctBy { v.addressKey(it) }),
-                if (sender != "Unknown") sender else people.firstOrNull() ?: "", texts.joinToString("\n"),
+            val tid = v.threadFor(ctx, people)
+            v.add(ctx, com.nexlink.app.vault.Vault.Msg(0, tid,
+                if (sender != "Unknown") sender else people.first(), texts.joinToString("\n"),
                 System.currentTimeMillis(), v.BOX_INBOX, read = false, isMms = true, parts = parts))
             ctx.contentResolver.delete(Uri.parse("content://mms/$id"), null, null)
+            tid
         }.onFailure { android.util.Log.e("NexLink_MMS", "moveToVault failed: ${it.message}") }
+            .getOrDefault(0L)
     }
 
     override fun onError(ctx: Context, contentLocation: String) {

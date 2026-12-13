@@ -17,7 +17,13 @@ import java.net.URL
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-data class MmsPduResult(val sender: String?, val notifText: String)
+/** [threadId] and [participants] say which chat the message was filed in, so the notification opens it. */
+data class MmsPduResult(
+    val sender: String?,
+    val notifText: String,
+    val threadId: Long = 0L,
+    val participants: List<String> = emptyList(),
+)
 
 object MmsDownloader {
     private const val TAG = "NexLink_MMS"
@@ -162,7 +168,7 @@ object MmsDownloader {
             }, null, null)
             android.util.Log.d(TAG, "MmsDownloader: sender=$sender thread=$threadId")
 
-            MmsPduResult(sender, extractNotifText(pdu))
+            MmsPduResult(sender, extractNotifText(pdu), threadId, listOfNotNull(sender))
         } catch (e: Exception) {
             android.util.Log.e(TAG, "MmsDownloader: store failed: ${e.message}")
             null
@@ -178,10 +184,8 @@ object MmsDownloader {
         fun addr(e: com.google.android.mms.pdu_alt.EncodedStringValue?) =
             e?.textString?.let { String(it, Charsets.UTF_8) }?.substringBefore("/TYPE=")?.trim()?.ifBlank { null }
         val sender = addr(pdu.from)
-        val self = SmsHelper.getSims(ctx).mapNotNull { it.number?.let { n -> v.addressKey(n) } }.toSet()
-        val others = ((pdu.to ?: emptyArray()) + (pdu.cc ?: emptyArray()))
-            .mapNotNull { addr(it) }.filter { v.addressKey(it) !in self }
-        val participants = (listOfNotNull(sender) + others).distinctBy { v.addressKey(it) }
+        val participants = SmsHelper.mmsParticipants(ctx, sender,
+            ((pdu.to ?: emptyArray()) + (pdu.cc ?: emptyArray())).mapNotNull { addr(it) })
         if (participants.isEmpty()) return null
 
         val texts = mutableListOf<String>()
@@ -200,9 +204,10 @@ object MmsDownloader {
             }
         }
         val ts = if (pdu.date > 0) pdu.date * 1000L else System.currentTimeMillis()
-        v.add(ctx, com.nexlink.app.vault.Vault.Msg(0, v.threadFor(ctx, participants), sender ?: participants.first(),
+        val threadId = v.threadFor(ctx, participants)
+        v.add(ctx, com.nexlink.app.vault.Vault.Msg(0, threadId, sender ?: participants.first(),
             texts.joinToString("\n"), ts, v.BOX_INBOX, read = false, isMms = true, parts = parts))
-        return MmsPduResult(sender, extractNotifText(pdu))
+        return MmsPduResult(sender, extractNotifText(pdu), threadId, participants)
     }
 
     private fun extractNotifText(pdu: RetrieveConf): String {

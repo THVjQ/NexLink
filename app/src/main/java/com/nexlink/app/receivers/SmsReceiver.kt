@@ -27,6 +27,7 @@ import com.nexlink.app.db.MmsDownloader
 import com.nexlink.app.db.MmsPduResult
 import com.nexlink.app.db.NotificationPrefs
 import com.nexlink.app.db.SmsHelper
+import com.nexlink.app.db.GroupNameStore
 import com.nexlink.app.ui.sms.ConversationActivity
 import com.nexlink.app.wear.WearSync
 import java.io.File
@@ -240,7 +241,7 @@ class MmsDownloadReceiver : BroadcastReceiver() {
                 if (result != null) {
                     com.nexlink.app.db.DebugLog.log(ctx, com.nexlink.app.db.DebugLog.CAT_RECEIVED,
                         result.sender ?: "Unknown", "MMS received · ${pduBytes.size} B · ${result.notifText}")
-                    SmsNotifier.notify(ctx, result.sender ?: "Unknown", result.notifText)
+                    SmsNotifier.notify(ctx, result.sender ?: "Unknown", result.notifText, result.threadId, result.participants)
                 } else {
                     Log.e("NexLink_MMS", "storePdu returned null — notifying generic")
                     com.nexlink.app.db.DebugLog.log(ctx, com.nexlink.app.db.DebugLog.CAT_ERROR, "MMS",
@@ -372,23 +373,42 @@ object SmsNotifier {
     // Resets on process kill, which is fine since the OS dismisses notifications too.
     private val pending = mutableMapOf<String, MutableList<String>>()
 
-    fun notify(ctx: Context, sender: String, body: String) {
-        val name     = SmsHelper.getContactName(ctx, sender)
-        val threadId = SmsHelper.threadIdFor(ctx, setOf(sender))
+    /** The notification/pending key for a chat: the sender for 1:1, the thread for a group. */
+    fun keyFor(address: String, threadId: Long, isGroup: Boolean) =
+        if (isGroup && threadId > 0) "group:$threadId" else address
+
+    /**
+     * [threadId] and [participants] name the chat the message was actually stored in. Pass them
+     * whenever they're known (MMS): a group picture message lives in the group thread, and
+     * looking one up from [sender] alone opened — and created — an empty 1:1 chat instead.
+     */
+    fun notify(ctx: Context, sender: String, body: String,
+               knownThreadId: Long = 0L, participants: List<String> = emptyList()) {
+        val isGroup  = participants.size > 1
+        val threadId = if (knownThreadId > 0) knownThreadId
+            else if (isGroup) SmsHelper.threadIdFor(ctx, participants)
+            else SmsHelper.threadIdFor(ctx, setOf(sender))
+        val senderName = SmsHelper.getContactName(ctx, sender)
+        val name = if (isGroup)
+            GroupNameStore.getName(ctx, participants)
+                ?: participants.joinToString(", ") { SmsHelper.getContactName(ctx, it).substringBefore(" ") }
+            else senderName
+        val key = keyFor(sender, threadId, isGroup)
 
         // Accumulate messages for bundling
-        pending.getOrPut(sender) { mutableListOf() }.add(body)
-        val messages = pending[sender]!!
+        pending.getOrPut(key) { mutableListOf() }.add(if (isGroup) "$senderName: $body" else body)
+        val messages = pending[key]!!
 
         // Tapping the notification opens the exact conversation
         val openIntent = Intent(ctx, ConversationActivity::class.java).apply {
-            putExtra("address", sender)
+            putExtra("address", if (isGroup) participants.first() else sender)
             putExtra("contact_name", name)
             if (threadId > 0) putExtra("thread_id", threadId)
+            if (isGroup) putStringArrayListExtra("participants", ArrayList(participants))
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pi = PendingIntent.getActivity(
-            ctx, sender.hashCode(), openIntent,
+            ctx, key.hashCode(), openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -411,7 +431,7 @@ object SmsNotifier {
             putExtra("contact_name", name)
         }
         val replyPi = PendingIntent.getBroadcast(
-            ctx, sender.hashCode() + 9000, replyIntent,
+            ctx, key.hashCode() + 9000, replyIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
         )
         val replyAction = NotificationCompat.Action.Builder(R.drawable.ic_send, "Reply", replyPi)
@@ -422,11 +442,11 @@ object SmsNotifier {
 
         // Mark as Read action
         val markReadIntent = Intent(ctx, NotificationMarkReadReceiver::class.java).apply {
-            putExtra("address", sender)
+            putExtra("address", key)
             putExtra("thread_id", threadId)
         }
         val markReadPi = PendingIntent.getBroadcast(
-            ctx, sender.hashCode() + 9001, markReadIntent,
+            ctx, key.hashCode() + 9001, markReadIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val markReadAction = NotificationCompat.Action.Builder(R.drawable.ic_clear, "Mark as Read", markReadPi)
@@ -443,18 +463,18 @@ object SmsNotifier {
             .setContentText(contentText)
             .setStyle(msgStyle)
             .setContentIntent(pi)
-            .addAction(replyAction)
+            .apply { if (!isGroup) addAction(replyAction) }   // inline reply only knows 1:1
             .addAction(markReadAction)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setNumber(messages.size)
-            .setGroup("sms_${sender.hashCode()}")
+            .setGroup("sms_${key.hashCode()}")
         com.nexlink.app.ui.PrivateNotifications.apply(
             ctx, builder, channelId, name, messages.size, pending.values.sumOf { it.size })
 
         ctx.getSystemService(NotificationManager::class.java)
-            .notify(sender.hashCode(), builder.build())
+            .notify(key.hashCode(), builder.build())
     }
 
     /** Called by ConversationActivity when the user opens the chat. */
