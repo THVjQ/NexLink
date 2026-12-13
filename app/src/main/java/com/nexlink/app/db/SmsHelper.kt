@@ -856,11 +856,20 @@ object SmsHelper {
         return msgId
     }
 
-    fun sendGroupText(ctx: Context, threadId: Long, participants: List<String>, text: String, subId: Int = -1): Long {
+    /**
+     * Sends [text] to a group. Encrypted per member when this phone has per-message keys with
+     * every one of them (see [GroupCrypto]); normal text otherwise. [keep] = false sends without
+     * a copy in the chat (reactions).
+     */
+    fun sendGroupText(ctx: Context, threadId: Long, participants: List<String>, text: String, subId: Int = -1,
+                      keep: Boolean = true): Long {
         val tid = if (threadId > 0) threadId else threadIdFor(ctx, participants)
         if (tid <= 0) throw Exception("Cannot resolve thread")
-        val parts = listOf(MmsPduBuilder.Part("text/plain", text.toByteArray(Charsets.UTF_8)))
-        sendViaMms(ctx, participants, parts, subId)
+        val sealed = GroupCrypto.seal(ctx, participants, text)
+        val parts = listOf(MmsPduBuilder.Part("text/plain", (sealed ?: text).toByteArray(Charsets.UTF_8)))
+        sendViaMms(ctx, participants, parts, subId, display = text, encrypted = sealed != null, keep = keep)
+        if (sealed != null) DebugLog.log(ctx, DebugLog.CAT_CRYPTO, participants.joinToString(","),
+            "Group message encrypted for ${participants.size} members")
         return tid
     }
 
@@ -962,7 +971,8 @@ object SmsHelper {
 
     @Suppress("DEPRECATION")
     private fun sendViaMms(ctx: Context, recipients: List<String>, parts: List<MmsPduBuilder.Part>,
-                           subId: Int) {
+                           subId: Int, display: String? = null, encrypted: Boolean = false,
+                           keep: Boolean = true) {
         val txId = MmsPduBuilder.generateTxId()
 
         // The local row goes in FIRST, before anything that can fail.
@@ -980,14 +990,15 @@ object SmsHelper {
         val threadId = threadIdFor(ctx, recipients)
         val inVault = vault(ctx)
 
-        val outboxId: Long = if (inVault) runCatching {
+        val outboxId: Long = if (!keep) -1L else if (inVault) runCatching {
             val v = com.nexlink.app.vault.Vault
-            val text = parts.filter { it.contentType.startsWith("text/") }.joinToString("\n") { String(it.bytes, Charsets.UTF_8) }
+            // [display] is the plain text when the wire text is a sealed group message.
+            val text = display ?: parts.filter { it.contentType.startsWith("text/") }.joinToString("\n") { String(it.bytes, Charsets.UTF_8) }
             val media = parts.filterNot { it.contentType.startsWith("text/") }.map {
                 com.nexlink.app.vault.Vault.Part(com.nexlink.app.vault.VaultMediaProvider.save(ctx, it.bytes), it.contentType, outboxPartName(it.contentType))
             }
             v.add(ctx, com.nexlink.app.vault.Vault.Msg(0, threadId, recipients.first(), text, System.currentTimeMillis(),
-                v.BOX_OUTBOX, read = true, isMms = true, parts = media))
+                v.BOX_OUTBOX, read = true, isMms = true, parts = media, encrypted = encrypted))
         }.getOrDefault(-1L) else {
             val outboxUri = runCatching { insertToOutbox(ctx, recipients, parts, txId, threadId) }.getOrNull()
             outboxUri?.lastPathSegment?.toLongOrNull() ?: -1L

@@ -23,7 +23,49 @@ data class MmsPduResult(
     val notifText: String,
     val threadId: Long = 0L,
     val participants: List<String> = emptyList(),
+    /** Nothing to notify about (a duplicate, or a reaction being taken back). */
+    val silent: Boolean = false,
 )
+
+/** What to do with the text of an incoming MMS once it has been opened. */
+sealed class InboundText {
+    data class Keep(val text: String, val encrypted: Boolean) : InboundText()
+    /** Not a chat message (reaction, duplicate): store nothing; notify [notif] if not null. */
+    data class Drop(val notif: String?) : InboundText()
+
+    companion object {
+        /**
+         * Opens an encrypted group text and turns reactions into reactions. [threadId] and
+         * [participants] are the chat this MMS belongs to.
+         */
+        fun process(ctx: Context, sender: String?, participants: List<String>, threadId: Long,
+                    raw: String): InboundText {
+            val (text, encrypted) = when (val o = GroupCrypto.open(ctx, sender, raw)) {
+                is GroupCrypto.Opened.Text -> o.text to o.wasEncrypted
+                GroupCrypto.Opened.Duplicate -> return Drop(null)
+                GroupCrypto.Opened.Unreadable -> return Keep(com.nexlink.app.receivers.UNREADABLE_MARKER, true)
+            }
+            if (sender.isNullOrBlank() || text.isBlank()) return Keep(text, encrypted)
+            val chat = Reactions.chatKey(participants)
+            if (encrypted) Reactions.parse(text)?.let { r ->
+                Reactions.set(ctx, chat, r.ref, sender, r.emoji)
+                return Drop(if (r.emoji != null) r.human else null)
+            }
+            Reactions.parsePlain(text)?.let { p ->
+                val bodies = runCatching {
+                    SmsHelper.getMessagesByThread(ctx, threadId, sender).filter { !it.isMms || it.body.isNotBlank() }
+                        .sortedBy { it.timestamp }.map { it.body }
+                }.getOrDefault(emptyList())
+                val target = Reactions.findQuoted(p.quoted, bodies)
+                if (target != null) {
+                    Reactions.set(ctx, chat, Reactions.ref(target), sender, p.emoji)
+                    return Drop(if (p.emoji != null) text.trim() else null)
+                }
+            }
+            return Keep(text, encrypted)
+        }
+    }
+}
 
 object MmsDownloader {
     private const val TAG = "NexLink_MMS"
@@ -205,9 +247,20 @@ object MmsDownloader {
         }
         val ts = if (pdu.date > 0) pdu.date * 1000L else System.currentTimeMillis()
         val threadId = v.threadFor(ctx, participants)
+        val kept = when (val t = InboundText.process(ctx, sender, participants, threadId, texts.joinToString("\n"))) {
+            is InboundText.Drop -> if (parts.isEmpty())
+                return MmsPduResult(sender, t.notif ?: "", threadId, participants, silent = t.notif == null)
+                else InboundText.Keep("", false)
+            is InboundText.Keep -> t
+        }
         v.add(ctx, com.nexlink.app.vault.Vault.Msg(0, threadId, sender ?: participants.first(),
-            texts.joinToString("\n"), ts, v.BOX_INBOX, read = false, isMms = true, parts = parts))
-        return MmsPduResult(sender, extractNotifText(pdu), threadId, participants)
+            kept.text, ts, v.BOX_INBOX, read = false, isMms = true, parts = parts, encrypted = kept.encrypted))
+        val notif = when {
+            kept.text == com.nexlink.app.receivers.UNREADABLE_MARKER -> "🔒 Couldn't unlock this message"
+            kept.encrypted -> kept.text
+            else -> extractNotifText(pdu)
+        }
+        return MmsPduResult(sender, notif, threadId, participants)
     }
 
     private fun extractNotifText(pdu: RetrieveConf): String {

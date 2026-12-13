@@ -79,14 +79,31 @@ class SmsReceiver : BroadcastReceiver() {
                             }
                             // A reaction is protocol inside the encryption, not a chat message:
                             // record it, tell the user, store nothing. Only ever accepted encrypted.
+                            val R = com.nexlink.app.db.Reactions
                             if (opened is CryptoStore.Incoming.Text && opened.wasEncrypted) {
-                                val r = com.nexlink.app.db.Reactions.parse(opened.text)
+                                val r = R.parse(opened.text)
                                 if (r != null) {
-                                    com.nexlink.app.db.Reactions.set(context, sender, r.ref, r.emoji, fromMe = false)
+                                    R.set(context, R.chatKey(listOf(sender)), r.ref, sender, r.emoji)
                                     CryptoStore.markSessionReady(context, sender)
                                     com.nexlink.app.db.DebugLog.log(context, com.nexlink.app.db.DebugLog.CAT_RECEIVED,
                                         sender, "Reaction received · 🔒 encrypted")
                                     if (r.emoji != null) SmsNotifier.notify(context, sender, r.human)
+                                    continue
+                                }
+                            }
+                            // A plain "Reacted 👍 to “…”" / iPhone "Liked “…”" that quotes a message
+                            // in this chat is a reaction. One that quotes nothing stays a message.
+                            val pr = if (opened is CryptoStore.Incoming.Text) R.parsePlain(opened.text) else null
+                            if (opened is CryptoStore.Incoming.Text && pr != null) {
+                                val bodies = runCatching {
+                                    SmsHelper.getMessages(context, sender).sortedBy { it.timestamp }.map { it.body }
+                                }.getOrDefault(emptyList())
+                                val target = R.findQuoted(pr.quoted, bodies)
+                                if (target != null) {
+                                    R.set(context, R.chatKey(listOf(sender)), R.ref(target), sender, pr.emoji)
+                                    com.nexlink.app.db.DebugLog.log(context, com.nexlink.app.db.DebugLog.CAT_RECEIVED,
+                                        sender, "Reaction received" + if (opened.wasEncrypted) " · 🔒 encrypted" else "")
+                                    if (pr.emoji != null) SmsNotifier.notify(context, sender, opened.text.trim())
                                     continue
                                 }
                             }
@@ -251,9 +268,12 @@ class MmsDownloadReceiver : BroadcastReceiver() {
         Thread {
             try {
                 val result = MmsDownloader.storeRawPdu(ctx, pduBytes)
-                if (result != null) {
+                if (result != null && result.silent) {
                     com.nexlink.app.db.DebugLog.log(ctx, com.nexlink.app.db.DebugLog.CAT_RECEIVED,
-                        result.sender ?: "Unknown", "MMS received · ${pduBytes.size} B · ${result.notifText}")
+                        result.sender ?: "Unknown", "MMS received · ${pduBytes.size} B · nothing to show")
+                } else if (result != null) {
+                    com.nexlink.app.db.DebugLog.log(ctx, com.nexlink.app.db.DebugLog.CAT_RECEIVED,
+                        result.sender ?: "Unknown", "MMS received · ${pduBytes.size} B")
                     SmsNotifier.notify(ctx, result.sender ?: "Unknown", result.notifText, result.threadId, result.participants)
                 } else {
                     Log.e("NexLink_MMS", "storePdu returned null — notifying generic")

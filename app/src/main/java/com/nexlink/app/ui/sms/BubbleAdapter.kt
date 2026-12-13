@@ -301,8 +301,8 @@ class BubbleAdapter(
     /** Set by the conversation screen: resets this chat's secure connection. */
     var onFixEncryption: (() -> Unit)? = null
 
-    /** Reactions: shown only where [canReact] says the chat is encrypted and 1:1. */
-    var canReact: () -> Boolean = { false }
+    /** Reactions work in every chat; encrypted ones send them encrypted. */
+    var canReact: () -> Boolean = { true }
     var onReact: ((m: SmsMessage, body: String, emoji: String?) -> Unit)? = null
     private var reactionEntries: Map<String, com.nexlink.app.db.Reactions.Entry> = emptyMap()
     private var reactionsByMsg: Map<Long, com.nexlink.app.db.Reactions.Entry> = emptyMap()
@@ -326,7 +326,7 @@ class BubbleAdapter(
     }
 
     private fun showReactPicker(anchor: View, m: SmsMessage, body: String) {
-        val mine = reactionsByMsg[m.id]?.mine
+        val mine = com.nexlink.app.db.Reactions.mine(reactionsByMsg[m.id])
         NexPopup.show(anchor, buildList {
             com.nexlink.app.db.Reactions.CHOICES.forEach { e ->
                 add(NexPopup.Item(if (e == mine) "$e  ✓" else e, 0) { onReact?.invoke(m, body, if (e == mine) null else e) })

@@ -219,9 +219,8 @@ class ConversationActivity : AppCompatActivity() {
             },
             onResend  = { msg -> resendMessage(msg) }
         )
-        adapter.onFixEncryption = { confirmResetSecure() }
-        adapter.canReact = { !isGroup && address.isNotEmpty() &&
-            NotificationPrefs.isEncryptionEnabled(this) && CryptoStore.isSessionReady(this, address) }
+        adapter.onFixEncryption = { if (!isGroup) confirmResetSecure() }
+        adapter.canReact = { address.isNotEmpty() }
         adapter.onReact = { _, body, emoji -> sendReaction(body, emoji) }
         adapter.isRcsConversation = NotificationPrefs.isRcsEnabled(this)
         b.recycler.layoutManager = LinearLayoutManager(this).apply { stackFromEnd = true }
@@ -733,8 +732,43 @@ class ConversationActivity : AppCompatActivity() {
      *  - more than one message here couldn't be unlocked.
      * Dismissing hides it until it happens again (a new key change, or another failure).
      */
+    private var groupBarDismissed = false
+
+    /** Group chats: say whether texts are encrypted, and who is stopping it when they aren't. */
+    private fun refreshGroupSecurity() {
+        val count = participants.size.toString() + " participants"
+        val G = com.nexlink.app.db.GroupCrypto
+        if (!NotificationPrefs.isEncryptionEnabled(this) || !com.nexlink.app.vault.Vault.isActive(this)) {
+            supportActionBar?.subtitle = count
+            b.barSecurity.visibility = View.GONE
+            return
+        }
+        val missing = G.missing(this, participants)
+        if (missing.isEmpty()) {
+            supportActionBar?.subtitle = "$count · 🔒 texts encrypted"
+            b.barSecurity.visibility = View.GONE
+            return
+        }
+        supportActionBar?.subtitle = "$count · not encrypted"
+        if (groupBarDismissed) { b.barSecurity.visibility = View.GONE; return }
+        b.tvSecurityBar.text = "🔓 Not encrypted · ${missing.size} of ${participants.size} need a secure chat with you"
+        b.btnSecurityBarAction.text = "Who?"
+        b.btnSecurityBarAction.setOnClickListener {
+            val names = missing.joinToString("\n") { "• " + SmsHelper.getContactName(this, it) }
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Encrypting this group")
+                .setMessage("Group texts are encrypted once you have a secure (🔒) chat with every member " +
+                    "on NexLink. Still needed:\n\n$names\n\nOpen a chat with each of them here to set it " +
+                    "up. Photos and attachments in groups are not encrypted.")
+                .setPositiveButton("OK", null).show()
+        }
+        b.btnSecurityBarClose.setOnClickListener { groupBarDismissed = true; b.barSecurity.visibility = View.GONE }
+        b.barSecurity.visibility = View.VISIBLE
+    }
+
     private fun refreshSecurityBar(msgs: List<com.nexlink.shared.SmsMessage>) {
-        if (isGroup || address.isEmpty()) { b.barSecurity.visibility = View.GONE; return }
+        if (isGroup) { refreshGroupSecurity(); return }
+        if (address.isEmpty()) { b.barSecurity.visibility = View.GONE; return }
         val name = intent.getStringExtra("contact_name") ?: address
         val failed = msgs.count { it.body == com.nexlink.app.receivers.UNREADABLE_MARKER }
         lastFailedCount = failed
@@ -827,26 +861,40 @@ class ConversationActivity : AppCompatActivity() {
             .setNegativeButton("Cancel", null).show()
     }
 
+    private fun reactionChatKey() =
+        com.nexlink.app.db.Reactions.chatKey(if (isGroup) participants else listOf(address))
+
     /**
-     * Sends a reaction as an encrypted message. Never falls back to plain SMS: if the chat can't
-     * encrypt right now, nothing is sent and nothing is recorded.
+     * Sends a reaction. Encrypted whenever the chat is (1:1 with keys, or a group where every
+     * member has them) — an encrypted chat never falls back to plain text for it. Otherwise it
+     * goes as a readable "Reacted 👍 to “…”", which other texting apps understand too.
      */
     private fun sendReaction(body: String, emoji: String?) {
+        val R = com.nexlink.app.db.Reactions
         val addr = address
+        val group = isGroup
+        val members = participants
+        val tid = threadId
+        val sim = selectedSimId
+        if (group && !requireDefaultSmsApp()) return
         Thread {
-            val wire = CryptoStore.outgoing(this, addr, com.nexlink.app.db.Reactions.payload(emoji, body))
-            if (wire == null) {
-                runOnUiThread {
-                    android.widget.Toast.makeText(this,
-                        "Reactions need an encrypted chat with another NexLink user",
-                        android.widget.Toast.LENGTH_LONG).show()
+            val sent = runCatching {
+                if (group) {
+                    // sendGroupText seals it when the group can be encrypted.
+                    val text = if (com.nexlink.app.db.GroupCrypto.canEncrypt(this, members))
+                        R.payload(emoji, body) else R.plainText(emoji, body)
+                    SmsHelper.sendGroupText(this, tid, members, text, sim, keep = false)
+                } else {
+                    val wire = CryptoStore.outgoing(this, addr, R.payload(emoji, body))
+                    if (wire != null) SmsHelper.sendSms(this, addr, wire, sim, store = false, encrypted = true)
+                    else SmsHelper.sendSms(this, addr, R.plainText(emoji, body), sim, store = false)
                 }
-                return@Thread
+                true
+            }.getOrElse { e ->
+                runOnUiThread { Toast.makeText(this, "Reaction not sent: ${e.message}", Toast.LENGTH_LONG).show() }
+                false
             }
-            val id = SmsHelper.sendSms(this, addr, wire, selectedSimId, store = false, encrypted = true)
-            if (id == -1L && androidx.core.content.ContextCompat.checkSelfPermission(this,
-                    android.Manifest.permission.SEND_SMS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return@Thread
-            com.nexlink.app.db.Reactions.set(this, addr, com.nexlink.app.db.Reactions.ref(body), emoji, fromMe = true)
+            if (sent) R.set(this, reactionChatKey(), R.ref(body), R.ME, emoji)
         }.start()
     }
 
@@ -881,8 +929,8 @@ class ConversationActivity : AppCompatActivity() {
             }
             val msgs = if (threadId > 0) SmsHelper.getMessagesByThread(this, threadId, address)
                        else SmsHelper.getMessages(this, address)
-            val reactions = if (!isGroup && address.isNotEmpty())
-                com.nexlink.app.db.Reactions.forChat(this, address) else emptyMap()
+            val reactions = if (address.isNotEmpty())
+                com.nexlink.app.db.Reactions.forChat(this, reactionChatKey()) else emptyMap()
             runOnUiThread {
                 loading.set(false)
                 b.tvChatLoading.removeCallbacks(notice)

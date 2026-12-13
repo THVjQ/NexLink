@@ -61,8 +61,8 @@ class NexLinkMmsReceivedReceiver : MmsReceivedReceiver() {
             ctx, sender.takeIf { it != "Unknown" }, recipients)
 
         if (com.nexlink.app.vault.Vault.isActive(ctx)) {
-            val tid = moveToVault(ctx, id, sender, people)
-            SmsNotifier.notify(ctx, sender, label, tid, people)
+            val (tid, notif) = moveToVault(ctx, id, sender, people)
+            if (notif != null) SmsNotifier.notify(ctx, sender, notif.ifEmpty { label }, tid, people)
         } else {
             // Android's database files it by its own thread — open that one, not a guess.
             val tid = runCatching {
@@ -76,12 +76,14 @@ class NexLinkMmsReceivedReceiver : MmsReceivedReceiver() {
     /**
      * This download path (android-smsmms) always writes into Android's database first. With the
      * private store on, copy the message into it and delete the original straight away.
+     *
+     * Returns the private-store thread and what to notify: "" = the usual label, text = say that,
+     * null = nothing (a reaction taken back, a duplicate).
      */
-    /** Returns the private-store thread the message went into, or 0 if the move failed. */
-    private fun moveToVault(ctx: Context, id: Long, sender: String, people: List<String>): Long {
+    private fun moveToVault(ctx: Context, id: Long, sender: String, people: List<String>): Pair<Long, String?> {
         return runCatching {
             val v = com.nexlink.app.vault.Vault
-            if (people.isEmpty()) return 0L
+            if (people.isEmpty()) return 0L to ""
             val texts = mutableListOf<String>()
             val parts = mutableListOf<com.nexlink.app.vault.Vault.Part>()
             ctx.contentResolver.query(Uri.parse("content://mms/$id/part"),
@@ -96,13 +98,25 @@ class NexLinkMmsReceivedReceiver : MmsReceivedReceiver() {
                 }
             }
             val tid = v.threadFor(ctx, people)
+            val from = sender.takeIf { it != "Unknown" }
+            val t = com.nexlink.app.db.InboundText.process(ctx, from, people, tid, texts.joinToString("\n"))
+            if (t is com.nexlink.app.db.InboundText.Drop && parts.isEmpty()) {
+                ctx.contentResolver.delete(Uri.parse("content://mms/$id"), null, null)
+                return tid to t.notif
+            }
+            val kept = t as? com.nexlink.app.db.InboundText.Keep ?: com.nexlink.app.db.InboundText.Keep("", false)
             v.add(ctx, com.nexlink.app.vault.Vault.Msg(0, tid,
-                if (sender != "Unknown") sender else people.first(), texts.joinToString("\n"),
-                System.currentTimeMillis(), v.BOX_INBOX, read = false, isMms = true, parts = parts))
+                from ?: people.first(), kept.text,
+                System.currentTimeMillis(), v.BOX_INBOX, read = false, isMms = true, parts = parts,
+                encrypted = kept.encrypted))
             ctx.contentResolver.delete(Uri.parse("content://mms/$id"), null, null)
-            tid
+            tid to when {
+                kept.text == com.nexlink.app.receivers.UNREADABLE_MARKER -> "🔒 Couldn't unlock this message"
+                kept.encrypted -> kept.text
+                else -> ""
+            }
         }.onFailure { android.util.Log.e("NexLink_MMS", "moveToVault failed: ${it.message}") }
-            .getOrDefault(0L)
+            .getOrDefault(0L to "")
     }
 
     override fun onError(ctx: Context, contentLocation: String) {
