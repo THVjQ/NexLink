@@ -23,6 +23,7 @@ import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -30,6 +31,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -38,6 +40,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.nexlink.app.R
 import com.nexlink.app.databinding.ActivityConversationBinding
 import com.nexlink.app.ui.NexPopup
+import com.nexlink.app.ui.clearSearchBox
 import com.nexlink.app.db.ChatCustomizationStore
 import com.nexlink.app.db.CryptoStore
 import com.nexlink.app.db.GroupNameStore
@@ -168,6 +171,7 @@ class ConversationActivity : AppCompatActivity() {
     // ── Lifecycle ─────────────────────────────────────────────────────────────
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        com.nexlink.app.App.applyDarkMode(this)
         super.onCreate(savedInstanceState)
         b = ActivityConversationBinding.inflate(layoutInflater)
         setContentView(b.root)
@@ -197,7 +201,8 @@ class ConversationActivity : AppCompatActivity() {
             else    -> address
         }
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        b.toolbar.setNavigationOnClickListener { finish() }
+        b.toolbar.setNavigationOnClickListener { leaveChat() }
+        onBackPressedDispatcher.addCallback(this, backCallback)
 
         if (!isGroup && address.isNotEmpty()) {
             if (!NotificationPrefs.hasSeenEncryptionPrompt(this)) {
@@ -278,7 +283,8 @@ class ConversationActivity : AppCompatActivity() {
         }
         val shareUri  = intent.getStringExtra("share_uri")
         val shareMime = intent.getStringExtra("share_mime")
-        if (shareUri != null && shareMime != null) {
+        // Only on the first creation: turning the phone would otherwise send the file again.
+        if (savedInstanceState == null && shareUri != null && shareMime != null) {
             b.recycler.post { sendAttachment(Uri.parse(shareUri), shareMime) }
         }
 
@@ -296,6 +302,27 @@ class ConversationActivity : AppCompatActivity() {
         }
         ReadTracker.markRead(this, address)
         SmsNotifier.clearPending(this, SmsNotifier.keyFor(address, threadId, isGroup))
+    }
+
+    /** Back: close the info panel, then clear a message search, then go to the main page. */
+    private val backCallback = object : OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() {
+            when {
+                // Closing the panel leaves the search results on screen; the next Back clears them.
+                b.drawerLayout.isDrawerOpen(GravityCompat.END) -> b.drawerLayout.closeDrawer(GravityCompat.END)
+                b.etDrawerSearch.clearSearchBox() -> {}
+                else -> leaveChat()
+            }
+        }
+    }
+
+    /**
+     * Goes back one step. Opened from a notification or a share there is no main page underneath,
+     * and simply finishing would close the app — so open it.
+     */
+    private fun leaveChat() {
+        if (isTaskRoot) startActivity(android.content.Intent(this, com.nexlink.app.MainActivity::class.java))
+        finish()
     }
 
     private fun applyCustomWallpaper() {
@@ -688,7 +715,7 @@ class ConversationActivity : AppCompatActivity() {
                 .setPositiveButton("Delete") { _, _ ->
                     Thread {
                         if (threadId > 0) SmsHelper.deleteThread(this, threadId)
-                        runOnUiThread { finish() }
+                        runOnUiThread { leaveChat() }
                     }.start()
                 }
                 .setNegativeButton("Cancel", null)

@@ -19,6 +19,9 @@ import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.nexlink.app.R
+import com.nexlink.app.ui.SearchablePage
+import com.nexlink.app.ui.clearSearchBox
+import com.nexlink.app.ui.isLeaving
 import com.nexlink.app.databinding.FragmentCallsBinding
 import com.nexlink.app.ui.NexPopup
 import com.nexlink.app.db.CallEntry
@@ -41,7 +44,7 @@ private sealed class CallRow {
     ) : CallRow()
 }
 
-class CallsFragment : Fragment() {
+class CallsFragment : Fragment(), SearchablePage {
 
     private var _b: FragmentCallsBinding? = null
     private val b get() = _b!!
@@ -70,6 +73,15 @@ class CallsFragment : Fragment() {
         val isDialer = (activity as? com.nexlink.app.MainActivity)?.isDefaultDialer() ?: true
         b.defaultDialerCard.visibility = if (isDialer) View.GONE else View.VISIBLE
         loadCallLog()
+    }
+
+    override fun clearSearch() = _b?.etSearch?.clearSearchBox() ?: false
+
+    // Opening a chat, switching tab or leaving the app all end the search, so coming back
+    // always shows the full list.
+    override fun onStop() {
+        super.onStop()
+        if (isLeaving()) clearSearch()
     }
 
     private fun loadCallLog() {

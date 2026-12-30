@@ -8,11 +8,11 @@ import android.os.Bundle
 import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -23,6 +23,7 @@ import com.nexlink.app.db.NotificationPrefs
 import com.nexlink.app.db.NotificationStore
 import com.nexlink.app.services.NexLinkNotificationListener
 import com.nexlink.app.databinding.ActivityMainBinding
+import com.nexlink.app.ui.SearchablePage
 import com.nexlink.app.ui.calls.CallsFragment
 import com.nexlink.app.ui.contacts.ContactsFragment
 import com.nexlink.app.ui.inbox.InboxFragment
@@ -71,10 +72,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        applyDarkMode()
+        App.applyDarkMode(this)
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        onBackPressedDispatcher.addCallback(this, backCallback)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
@@ -133,17 +135,26 @@ class MainActivity : AppCompatActivity() {
         if (!on) navHistory.removeAll { it == R.id.nav_inbox }
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        if (navHistory.isNotEmpty()) {
-            // Step back exactly one tab through the visit history.
-            val prev = navHistory.removeLast()
-            navigatingBack = true
-            binding.bottomNav.selectedItemId = prev
-            navigatingBack = false
-        } else {
-            // At the root of the history stack — let Back close the app.
-            super.onBackPressed()
+    /**
+     * Back: clear a search first, then step back one visited tab, and only then leave the app.
+     *
+     * A callback rather than onBackPressed(): from Android 16 the system no longer calls
+     * onBackPressed() for apps targeting API 36, so every back swipe closed NexLink.
+     */
+    private val backCallback = object : OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() {
+            val page = supportFragmentManager.findFragmentById(R.id.fragmentContainer)
+            if ((page as? SearchablePage)?.clearSearch() == true) return
+            if (navHistory.isNotEmpty()) {
+                val prev = navHistory.removeLast()
+                navigatingBack = true
+                binding.bottomNav.selectedItemId = prev
+                navigatingBack = false
+                return
+            }
+            isEnabled = false
+            onBackPressedDispatcher.onBackPressed()
+            isEnabled = true
         }
     }
 
@@ -163,15 +174,6 @@ class MainActivity : AppCompatActivity() {
         val key      = intent.getStringExtra("social_key")      ?: ""
         NotificationStore.markRead(platform, sender)
         NexLinkNotificationListener.popContentIntent(key)
-    }
-
-    private fun applyDarkMode() {
-        val mode = NotificationPrefs.getDarkMode(applicationContext)
-        AppCompatDelegate.setDefaultNightMode(when (mode) {
-            1    -> AppCompatDelegate.MODE_NIGHT_NO
-            2    -> AppCompatDelegate.MODE_NIGHT_YES
-            else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-        })
     }
 
     private fun loadFragment(f: Fragment) {

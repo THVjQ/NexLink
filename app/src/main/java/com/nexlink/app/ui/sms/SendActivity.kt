@@ -13,6 +13,8 @@ class SendActivity : AppCompatActivity() {
         startActivity(Intent(this, ConversationActivity::class.java).apply {
             putExtra("address", address)
             putExtra("contact_name", SmsHelper.getContactName(this@SendActivity, address))
+            // NexLink's own task, so Back from the chat lands on the main page.
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         })
         finish()
     }

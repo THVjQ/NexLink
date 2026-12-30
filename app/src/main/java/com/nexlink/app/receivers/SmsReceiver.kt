@@ -370,10 +370,10 @@ class MmsSentReceiver : BroadcastReceiver() {
 /** Handles "Mark as Read" taps from the notification shade. */
 class NotificationMarkReadReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        val sender   = intent.getStringExtra("address") ?: return
+        val key      = intent.getStringExtra("address") ?: return
         val threadId = intent.getLongExtra("thread_id", 0L)
         if (threadId > 0) SmsHelper.markReadByThread(ctx, threadId)
-        SmsNotifier.clearPending(ctx, sender)
+        SmsNotifier.clearPending(ctx, key)
     }
 }
 
@@ -405,10 +405,20 @@ object SmsNotifier {
     // In-memory store of unread message bodies per sender — cleared when the chat is opened.
     // Resets on process kill, which is fine since the OS dismisses notifications too.
     private val pending = mutableMapOf<String, MutableList<String>>()
+    private val lastAlert = mutableMapOf<String, Long>()
 
-    /** The notification/pending key for a chat: the sender for 1:1, the thread for a group. */
+    /** Messages for one chat closer together than this make one sound, not one each. */
+    private const val QUIET_MS = 15_000L
+
+    /**
+     * The notification/pending key for a chat: the number for 1:1, the thread for a group.
+     *
+     * The number is normalised. A photo with a message often arrives as an MMS from "+61412…"
+     * and an SMS from "0412…"; keyed on the raw text they became two notifications.
+     */
     fun keyFor(address: String, threadId: Long, isGroup: Boolean) =
-        if (isGroup && threadId > 0) "group:$threadId" else address
+        if (isGroup && threadId > 0) "group:$threadId"
+        else com.nexlink.app.vault.Vault.addressKey(address)
 
     /**
      * [threadId] and [participants] name the chat the message was actually stored in. Pass them
@@ -416,7 +426,7 @@ object SmsNotifier {
      * looking one up from [sender] alone opened — and created — an empty 1:1 chat instead.
      */
     fun notify(ctx: Context, sender: String, body: String,
-               knownThreadId: Long = 0L, participants: List<String> = emptyList()) {
+               knownThreadId: Long = 0L, participants: List<String> = emptyList()) = synchronized(this) {
         val isGroup  = participants.size > 1
         val threadId = if (knownThreadId > 0) knownThreadId
             else if (isGroup) SmsHelper.threadIdFor(ctx, participants)
@@ -431,6 +441,9 @@ object SmsNotifier {
         // Accumulate messages for bundling
         pending.getOrPut(key) { mutableListOf() }.add(if (isGroup) "$senderName: $body" else body)
         val messages = pending[key]!!
+        val now = System.currentTimeMillis()
+        val justAlerted = now - (lastAlert[key] ?: 0L) in 0 until QUIET_MS
+        if (!justAlerted) lastAlert[key] = now
 
         // Tapping the notification opens the exact conversation
         val openIntent = Intent(ctx, ConversationActivity::class.java).apply {
@@ -502,6 +515,7 @@ object SmsNotifier {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setNumber(messages.size)
+            .setOnlyAlertOnce(justAlerted)
             .setGroup("sms_${key.hashCode()}")
         com.nexlink.app.ui.PrivateNotifications.apply(
             ctx, builder, channelId, name, messages.size, pending.values.sumOf { it.size })
@@ -510,16 +524,19 @@ object SmsNotifier {
             .notify(key.hashCode(), builder.build())
     }
 
-    /** Called by ConversationActivity when the user opens the chat. */
-    fun clearPending(ctx: Context, sender: String) {
-        pending.remove(sender)
+    /** Called when the user opens the chat or marks it read. [key] comes from [keyFor]. */
+    fun clearPending(ctx: Context, key: String) = synchronized(this) {
+        pending.remove(key)
+        lastAlert.remove(key)
         ctx.getSystemService(NotificationManager::class.java)
-            .cancel(sender.hashCode())
+            .cancel(key.hashCode())
     }
 
     /** Called after an inline reply is sent — updates the notification to show "Replied". */
-    fun notifyReplied(ctx: Context, sender: String, name: String, replyText: String) {
-        pending.remove(sender)
+    fun notifyReplied(ctx: Context, sender: String, name: String, replyText: String) = synchronized(this) {
+        val key = keyFor(sender, 0L, false)
+        pending.remove(key)
+        lastAlert.remove(key)
         val nm = ctx.getSystemService(NotificationManager::class.java)
         // Show a brief "Replied" notification then auto-cancel
         val channelId = com.nexlink.app.ui.PrivateNotifications.channelFor(ctx, App.CH_SMS)
@@ -530,7 +547,7 @@ object SmsNotifier {
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
         com.nexlink.app.ui.PrivateNotifications.apply(ctx, builder, channelId, name, 0, 0)
-        nm.notify(sender.hashCode(), builder.build())
+        nm.notify(key.hashCode(), builder.build())
     }
 
     fun notifIconRes(ctx: Context): Int = when (IconPrefs.getNotifIconIndex(ctx)) {

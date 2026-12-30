@@ -1,53 +1,121 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Deliberately the same header, search bar, rows, button and tabs as the main page
+     (fragment_sms + activity_main). Change them together. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:orientation="vertical" android:background="@color/bg">
 
-    <androidx.appcompat.widget.Toolbar
-        android:id="@+id/toolbar"
-        android:layout_width="match_parent" android:layout_height="?attr/actionBarSize"
-        android:background="@color/surface"
-        app:title="Share via NexLink"
-        app:titleTextColor="@color/text"/>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1">
 
-    <TextView android:id="@+id/tvSharePreview"
+        <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+            android:orientation="vertical">
+
+            <!-- Header -->
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:paddingHorizontal="16dp"
+                android:paddingTop="16dp" android:paddingBottom="10dp" android:gravity="center_vertical">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:orientation="vertical">
+                    <TextView android:text="Share to" android:textSize="22sp" android:textStyle="bold"
+                        android:textColor="@color/text"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+                    <TextView android:id="@+id/tvSharePreview" android:textSize="12sp"
+                        android:textColor="@color/muted"
+                        android:singleLine="true" android:ellipsize="end"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+                </LinearLayout>
+                <ImageButton android:id="@+id/btnClose"
+                    android:layout_width="40dp" android:layout_height="40dp"
+                    android:src="@drawable/ic_clear"
+                    android:tint="@color/muted"
+                    android:background="?attr/selectableItemBackground"
+                    android:contentDescription="Cancel sharing"
+                    android:padding="8dp"/>
+            </LinearLayout>
+
+            <!-- Search bar -->
+            <LinearLayout android:id="@+id/searchRow"
+                android:layout_width="match_parent" android:layout_height="44dp"
+                android:orientation="horizontal"
+                android:layout_marginHorizontal="14dp" android:layout_marginBottom="10dp"
+                android:background="@drawable/bg_search"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="12dp">
+                <ImageView android:layout_width="18dp" android:layout_height="18dp"
+                    android:src="@drawable/ic_search" android:layout_marginEnd="8dp" android:alpha="0.5"/>
+                <EditText android:id="@+id/etSearch"
+                    android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+                    android:hint="Search or type a number" android:textColor="@color/text"
+                    android:textColorHint="@color/muted" android:textSize="15sp"
+                    android:background="@null" android:singleLine="true"
+                    android:imeOptions="actionSearch" android:inputType="text"/>
+                <ImageView android:id="@+id/btnClear"
+                    android:layout_width="18dp" android:layout_height="18dp"
+                    android:contentDescription="Clear search"
+                    android:src="@drawable/ic_clear" android:alpha="0.5" android:visibility="gone"/>
+            </LinearLayout>
+
+            <View android:layout_width="match_parent" android:layout_height="1dp"
+                android:background="@color/divider"/>
+
+            <!-- Appears once the search box holds a phone number -->
+            <LinearLayout android:id="@+id/bannerUseNumber"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:gravity="center_vertical"
+                android:paddingHorizontal="16dp" android:paddingVertical="12dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true" android:focusable="true"
+                android:visibility="gone">
+                <ImageView android:layout_width="52dp" android:layout_height="52dp"
+                    android:src="@drawable/ic_sms" android:padding="14dp"
+                    android:background="@drawable/bg_avatar"
+                    android:layout_marginEnd="14dp"
+                    android:tint="@android:color/white"/>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:orientation="vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="Send to this number"
+                        android:textSize="15sp" android:textColor="@color/text"/>
+                    <TextView android:id="@+id/tvUseNumberValue"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="13sp" android:textColor="@color/muted"/>
+                </LinearLayout>
+            </LinearLayout>
+
+            <TextView android:id="@+id/tvEmpty"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:gravity="center" android:padding="24dp"
+                android:textColor="@color/muted" android:textSize="14sp"
+                android:visibility="gone"/>
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/recycler"
+                android:layout_width="match_parent" android:layout_height="0dp"
+                android:layout_weight="1"
+                android:paddingBottom="80dp" android:clipToPadding="false"/>
+        </LinearLayout>
+
+        <com.google.android.material.floatingactionbutton.FloatingActionButton
+            android:id="@+id/fabNewChat"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_gravity="bottom|end"
+            android:layout_margin="20dp"
+            android:src="@drawable/ic_compose"
+            android:contentDescription="Share to someone new"
+            app:backgroundTint="@color/accent"
+            app:tint="@android:color/white"
+            app:elevation="6dp"/>
+    </FrameLayout>
+
+    <com.google.android.material.bottomnavigation.BottomNavigationView
+        android:id="@+id/bottomNav"
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:paddingHorizontal="16dp" android:paddingVertical="6dp"
-        android:textSize="12sp" android:textColor="@color/muted"
-        android:background="@color/surface"
-        android:singleLine="true" android:ellipsize="end"
-        android:visibility="gone"/>
-
-    <com.google.android.material.tabs.TabLayout
-        android:id="@+id/tabLayout"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:background="@color/surface"
-        app:tabGravity="fill"
-        app:tabMode="fixed"
-        app:tabSelectedTextColor="@color/accent"
-        app:tabTextColor="@color/muted"
-        app:tabIndicatorColor="@color/accent"/>
-
-    <LinearLayout android:id="@+id/searchRow"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingHorizontal="12dp" android:paddingTop="8dp" android:paddingBottom="4dp">
-        <EditText android:id="@+id/etSearch"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:background="@drawable/bg_search"
-            android:hint="Search…"
-            android:textSize="14sp"
-            android:inputType="textFilter"
-            android:paddingHorizontal="14dp" android:paddingVertical="10dp"
-            android:imeOptions="actionSearch"
-            android:singleLine="true"/>
-    </LinearLayout>
-
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/recycler"
-        android:layout_width="match_parent" android:layout_height="0dp"
-        android:layout_weight="1"
-        android:padding="4dp" android:clipToPadding="false"/>
+        android:background="@color/bg"
+        app:menu="@menu/bottom_nav_share"
+        app:itemIconTint="@color/nav_icon_tint"
+        app:itemTextColor="@color/nav_icon_tint"
+        app:labelVisibilityMode="labeled"/>
 
 </LinearLayout>

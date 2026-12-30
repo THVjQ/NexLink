@@ -3,7 +3,6 @@ package com.nexlink.app.ui.sms
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
-import android.provider.ContactsContract
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.LayoutInflater
@@ -21,6 +20,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.nexlink.app.R
 import com.nexlink.app.ui.NexPopup
 import com.nexlink.app.ui.contacts.Contact
+import com.nexlink.app.ui.contacts.ContactLoader
 import com.nexlink.shared.AvatarColors
 
 class ContactPickerSheet(
@@ -34,11 +34,6 @@ class ContactPickerSheet(
     private var allContacts = listOf<Contact>()
     private val selectedKeys   = mutableSetOf<String>()
     private val manualNumbers  = mutableListOf<String>() // numbers typed that aren't in contacts
-
-    private fun looksLikeNumber(q: String): Boolean {
-        val digits = q.filter { it.isDigit() }
-        return digits.length >= 4 && q.matches(Regex("[+\\d\\s()\\-.]+"))
-    }
 
     override fun getTheme() = R.style.DialerSheet
 
@@ -95,7 +90,7 @@ class ContactPickerSheet(
         // "Use this number" banner — tap to start chat (single) or add to group (multi)
         bannerUseNum.setOnClickListener {
             val num = etSearch.text?.toString()?.trim() ?: return@setOnClickListener
-            if (!looksLikeNumber(num)) return@setOnClickListener
+            if (!ContactLoader.looksLikeNumber(num)) return@setOnClickListener
             val normalised = num.replace("\\s".toRegex(), "")
             if (!multiSelect) {
                 val synthetic = Contact(normalised, normalised, listOf(normalised))
@@ -127,7 +122,7 @@ class ContactPickerSheet(
             override fun afterTextChanged(s: Editable?) {
                 val q = s?.toString() ?: ""
                 btnClear.isVisible = q.isNotEmpty()
-                val isNum = looksLikeNumber(q)
+                val isNum = ContactLoader.looksLikeNumber(q)
                 bannerUseNum.isVisible  = isNum
                 dividerUseNum.isVisible = isNum
                 if (isNum) {
@@ -155,30 +150,7 @@ class ContactPickerSheet(
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_CONTACTS)
             != PackageManager.PERMISSION_GRANTED) return
         Thread {
-            val grouped = linkedMapOf<String, Pair<String, MutableList<String>>>()
-            try {
-                ctx.contentResolver.query(
-                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                    arrayOf(
-                        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                        ContactsContract.CommonDataKinds.Phone.NUMBER,
-                        ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY
-                    ),
-                    null, null,
-                    "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
-                )?.use { c ->
-                    while (c.moveToNext()) {
-                        val name = c.getString(0) ?: continue
-                        val num  = c.getString(1)?.replace("\\s".toRegex(), "") ?: continue
-                        val key  = c.getString(2)?.takeIf { it.isNotBlank() } ?: num
-                        val entry = grouped.getOrPut(key) { Pair(name, mutableListOf()) }
-                        if (num !in entry.second) entry.second.add(num)
-                    }
-                }
-            } catch (_: Exception) {}
-            val contacts = grouped.entries.map { (key, pair) ->
-                Contact(pair.first, pair.second.first(), pair.second, key)
-            }
+            val contacts = ContactLoader.load(ctx)
             if (!isAdded) return@Thread
             activity?.runOnUiThread {
                 allContacts = contacts

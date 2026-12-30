@@ -3,6 +3,7 @@ package com.nexlink.app
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import androidx.appcompat.app.AppCompatDelegate
 import com.nexlink.app.db.NotificationStore
 
 class App : Application() {
@@ -27,6 +28,18 @@ class App : Application() {
     }.apply { name = "NexLink-warmup"; isDaemon = true }.start()
 
     companion object {
+        /**
+         * The user's light/dark choice. Every screen that can be opened from outside calls this
+         * before super.onCreate(): a share or a notification tap can start NexLink without ever
+         * creating MainActivity. Not done at process start, since it opens the encrypted settings.
+         */
+        fun applyDarkMode(ctx: android.content.Context) =
+            AppCompatDelegate.setDefaultNightMode(when (com.nexlink.app.db.NotificationPrefs.getDarkMode(ctx.applicationContext)) {
+                1    -> AppCompatDelegate.MODE_NIGHT_NO
+                2    -> AppCompatDelegate.MODE_NIGHT_YES
+                else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+            })
+
         const val CH_SMS          = "nexlink_sms"
         const val CH_SMS_PRIORITY = "nexlink_sms_priority"
         const val CH_SOCIAL       = "nexlink_social"

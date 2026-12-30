@@ -20,6 +20,9 @@ import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.nexlink.app.R
+import com.nexlink.app.ui.SearchablePage
+import com.nexlink.app.ui.clearSearchBox
+import com.nexlink.app.ui.isLeaving
 import com.nexlink.app.databinding.FragmentSmsBinding
 import com.nexlink.app.db.BlockStore
 import com.nexlink.app.db.BroadcastStore
@@ -33,7 +36,7 @@ import com.nexlink.app.db.PinStore
 import com.nexlink.app.db.RecycleBinStore
 import com.nexlink.app.db.SmsHelper
 
-class SmsFragment : Fragment() {
+class SmsFragment : Fragment(), SearchablePage {
 
 
     companion object {
@@ -121,6 +124,15 @@ class SmsFragment : Fragment() {
         requireContext().contentResolver.unregisterContentObserver(smsObserver)
     }
 
+    override fun clearSearch() = _b?.etSearch?.clearSearchBox() ?: false
+
+    // Opening a chat, switching tab or leaving the app all end the search, so coming back
+    // always shows the full list.
+    override fun onStop() {
+        super.onStop()
+        if (isLeaving()) clearSearch()
+    }
+
     private fun updateFilterButton() {
         if (filterUnreadOnly) {
             b.btnFilterUnread.setBackgroundResource(R.drawable.bg_card_selected)
@@ -165,14 +177,7 @@ class SmsFragment : Fragment() {
     }
 
     private fun filterConversations(query: String) {
-        var result = allConversations
-
-        // Filter blocked numbers
-        val blocked = BlockStore.blockedSet(requireContext())
-        result = result.filter { conv -> !blocked.contains(conv.address.replace("\\s".toRegex(), "")) }
-
-        // A group replaced by a membership change stays hidden until someone posts in it again.
-        result = result.filter { conv -> !ReplacedThreadStore.isHidden(requireContext(), conv.threadId, conv.timestamp) }
+        var result = ChatList.visible(requireContext(), allConversations)
 
         // Broadcasts have no telephony thread, so they are listed from their own store. A negative
         // threadId marks them — real thread ids are always positive.
@@ -211,19 +216,7 @@ class SmsFragment : Fragment() {
             if (cat != null) result = result.filter { it.threadId in cat.threadIds }
         }
 
-        // Sort pinned first, then by timestamp descending
-        val pinned = PinStore.pinnedSet(requireContext())
-        result = result.sortedWith(compareByDescending<Conversation> {
-            it.threadId.toString() in pinned
-        }.thenByDescending { it.timestamp })
-
-        val ctx = requireContext()
-        val renamed = result.map { conv ->
-            // A broadcast keeps its own name, even if a group has the same members.
-            val custom = if (conv.threadId < 0) null else GroupNameStore.getName(ctx, conv.participants)
-            if (custom != null) conv.copy(contactName = custom) else conv
-        }
-        adapter.setData(renamed)
+        adapter.setData(ChatList.arranged(requireContext(), result))
     }
 
     private fun openConversation(conv: Conversation) {

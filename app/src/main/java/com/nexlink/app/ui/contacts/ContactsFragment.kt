@@ -22,6 +22,9 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.nexlink.app.R
+import com.nexlink.app.ui.SearchablePage
+import com.nexlink.app.ui.clearSearchBox
+import com.nexlink.app.ui.isLeaving
 import com.nexlink.app.databinding.FragmentContactsBinding
 import com.nexlink.app.db.DeepLinkHelper
 import com.nexlink.app.ui.NexPopup
@@ -34,7 +37,7 @@ data class Contact(
     val lookupKey: String = ""
 )
 
-class ContactsFragment : Fragment() {
+class ContactsFragment : Fragment(), SearchablePage {
 
     private var _b: FragmentContactsBinding? = null
     private val b get() = _b!!
@@ -127,6 +130,15 @@ class ContactsFragment : Fragment() {
     }
 
     override fun onResume() { super.onResume(); loadContacts() }
+
+    override fun clearSearch() = _b?.etSearch?.clearSearchBox() ?: false
+
+    // Opening a chat, switching tab or leaving the app all end the search, so coming back
+    // always shows the full list.
+    override fun onStop() {
+        super.onStop()
+        if (isLeaving()) clearSearch()
+    }
 
     private fun loadContacts() {
         if (ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.READ_CONTACTS)

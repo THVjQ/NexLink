@@ -17,7 +17,9 @@ sealed class ContactListItem {
 class ContactsAdapter(
     private val onSms:       (Contact, View) -> Unit,
     private val onCall:      (Contact, View) -> Unit,
-    private val onLongPress: ((Contact, View) -> Unit)? = null
+    private val onLongPress: ((Contact, View) -> Unit)? = null,
+    /** Off when sharing: the row itself is the only thing to tap. */
+    private val showActions: Boolean = true
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private var items = listOf<ContactListItem>()
@@ -101,6 +103,8 @@ class ContactsAdapter(
                     "${formatPhone(c.number)}  +${c.numbers.size - 1} more"
                 else
                     formatPhone(c.number)
+                h.btnSms.visibility  = if (showActions) View.VISIBLE else View.GONE
+                h.btnCall.visibility = if (showActions) View.VISIBLE else View.GONE
                 h.btnSms.setOnClickListener  { onSms(c, it) }
                 h.btnCall.setOnClickListener { onCall(c, it) }
                 h.itemView.setOnClickListener { onSms(c, it) }
