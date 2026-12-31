@@ -40,6 +40,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.nexlink.app.R
 import com.nexlink.app.databinding.ActivityConversationBinding
 import com.nexlink.app.ui.NexPopup
+import com.nexlink.app.ui.applySystemBarInsetsPadding
 import com.nexlink.app.ui.clearSearchBox
 import com.nexlink.app.db.ChatCustomizationStore
 import com.nexlink.app.db.CryptoStore
@@ -186,6 +187,8 @@ class ConversationActivity : AppCompatActivity() {
             v.setPadding(0, sys.top, 0, bottom)
             insets
         }
+
+        b.drawerPanel.applySystemBarInsetsPadding()   // "Chat Info" sat under the clock
 
         address      = intent.getStringExtra("address") ?: ""
         threadId     = intent.getLongExtra("thread_id", 0L)
@@ -338,7 +341,9 @@ class ConversationActivity : AppCompatActivity() {
                 // Extend wallpaper all the way to the top behind the toolbar
                 b.contentLayout.background = drawable
                 b.recycler.background = null
-                b.toolbar.setBackgroundColor(0xCC000000.toInt())
+                // See-through, in the colour the title and icons are readable on
+                b.toolbar.setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(
+                    getColor(com.nexlink.app.R.color.surface), 0xCC))
             } catch (_: Exception) {}
         } else {
             b.contentLayout.setBackgroundColor(getColor(com.nexlink.app.R.color.bg))
@@ -548,11 +553,11 @@ class ConversationActivity : AppCompatActivity() {
 
     private fun setDrawerTab(tab: DrawerTab) {
         drawerTab = tab
-        val white = resources.getColor(R.color.text, null)
+        val onAccent = resources.getColor(R.color.on_accent, null)
         val muted = resources.getColor(R.color.muted, null)
-        b.tabMedia.setTextColor(if (tab == DrawerTab.MEDIA) white else muted)
+        b.tabMedia.setTextColor(if (tab == DrawerTab.MEDIA) onAccent else muted)
         b.tabMedia.setBackgroundResource(if (tab == DrawerTab.MEDIA) R.drawable.bg_card_selected else R.drawable.bg_card_unselected)
-        b.tabFiles.setTextColor(if (tab == DrawerTab.FILES) white else muted)
+        b.tabFiles.setTextColor(if (tab == DrawerTab.FILES) onAccent else muted)
         b.tabFiles.setBackgroundResource(if (tab == DrawerTab.FILES) R.drawable.bg_card_selected else R.drawable.bg_card_unselected)
     }
 

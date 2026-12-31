@@ -24,7 +24,7 @@ class DrawerFileAdapter(
                 RecyclerView.LayoutParams.WRAP_CONTENT
             )
             setPadding(16.dp(context), 12.dp(context), 16.dp(context), 12.dp(context))
-            setTextColor(0xFFFFFFFF.toInt())
+            setTextColor(parent.context.getColor(com.nexlink.app.R.color.text))
             textSize = 13f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END

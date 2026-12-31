@@ -258,12 +258,12 @@ class BubbleAdapter(
         iv.visibility = View.VISIBLE
         // STATUS_NONE=-1  STATUS_COMPLETE=0  STATUS_PENDING=32  STATUS_FAILED=64
         val (drawable, tint) = when {
-            m.id < 0               -> R.drawable.ic_status_pending   to 0x80FFFFFF.toInt()
+            m.id < 0               -> R.drawable.ic_status_pending   to iv.context.getColor(R.color.tick_pending)
             isUnsent(m)            -> R.drawable.ic_status_failed    to
                                       androidx.core.content.ContextCompat.getColor(iv.context, R.color.danger)
-            m.deliveryStatus == 32 -> R.drawable.ic_status_pending   to 0x80FFFFFF.toInt()
-            m.deliveryStatus == 0  -> R.drawable.ic_status_delivered to 0xAAFFFFFF.toInt()
-            else                   -> R.drawable.ic_status_sent      to 0xAAFFFFFF.toInt()
+            m.deliveryStatus == 32 -> R.drawable.ic_status_pending   to iv.context.getColor(R.color.tick_pending)
+            m.deliveryStatus == 0  -> R.drawable.ic_status_delivered to iv.context.getColor(R.color.tick)
+            else                   -> R.drawable.ic_status_sent      to iv.context.getColor(R.color.tick)
         }
         iv.setImageResource(drawable)
         iv.imageTintList = ColorStateList.valueOf(tint)

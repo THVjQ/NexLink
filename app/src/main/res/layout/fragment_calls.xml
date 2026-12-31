@@ -60,6 +60,7 @@
         android:layout_margin="20dp"
         android:contentDescription="Dialpad"
         app:srcCompat="@drawable/ic_call"
-        app:backgroundTint="@color/accent"/>
+        app:backgroundTint="@color/accent"
+        app:tint="@color/on_accent"/>
 
 </FrameLayout>

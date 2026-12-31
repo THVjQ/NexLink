@@ -9,6 +9,7 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.WindowManager
 import androidx.appcompat.app.AppCompatActivity
+import com.nexlink.app.ui.applySystemBarInsetsPadding
 import com.nexlink.app.databinding.ActivityInCallBinding
 import com.nexlink.app.db.SmsHelper
 
@@ -33,6 +34,7 @@ class InCallActivity : AppCompatActivity() {
     private var isSpeaker = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        com.nexlink.app.App.applyDarkMode(this)
         super.onCreate(savedInstanceState)
         window.addFlags(
             WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
@@ -42,6 +44,7 @@ class InCallActivity : AppCompatActivity() {
         )
         b = ActivityInCallBinding.inflate(layoutInflater)
         setContentView(b.root)
+        b.root.applySystemBarInsetsPadding()
 
         observeCallState()
         bindButtons()

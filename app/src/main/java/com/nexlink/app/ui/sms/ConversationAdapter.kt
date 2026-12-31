@@ -119,7 +119,7 @@ class ConversationAdapter(
         } else {
             h.badge.visibility = View.GONE
             h.name.setTypeface(null, android.graphics.Typeface.NORMAL)
-            h.preview.alpha    = 0.6f
+            h.preview.alpha    = 0.8f
         }
 
         h.itemView.setOnClickListener { onClick(c) }

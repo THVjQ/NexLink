@@ -3,13 +3,24 @@
     <!-- Light mode palette (default; dark mode overrides in values-night/colors.xml) -->
     <color name="bg">#F2F2F7</color>
     <color name="surface">#FFFFFF</color>
-    <color name="surface2">#F2F2F7</color>
+    <color name="surface2">#E9E9EF</color>
     <color name="surface3">#E5E5EA</color>
     <color name="accent">#0178FF</color>
-    <color name="accent2">#4ca3ff</color>
+    <color name="accent2">#0066DB</color>
     <color name="text">#000000</color>
     <color name="text2">#3C3C43</color>
-    <color name="muted">#8E8E93</color>
+    <color name="muted">#636368</color>
     <color name="divider">#C6C6C8</color>
-    <color name="danger">#E5484D</color>
+    <color name="danger">#CF222E</color>
+
+    <!-- Roles for backgrounds. Drawables use these, never a fixed colour, or one theme breaks. -->
+    <color name="card">#FFFFFF</color>
+    <color name="card_stroke">#DCDCE1</color>
+    <color name="field">#E4E4EA</color>
+    <color name="control">#DCDCE3</color>
+    <color name="bubble_in">#E0E0E7</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="tick">#99000000</color>
+    <color name="tick_pending">#80000000</color>
+    <color name="switch_thumb_off">#636368</color>
 </resources>

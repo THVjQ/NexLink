@@ -594,7 +594,7 @@ class SettingsFragment : Fragment() {
                 layoutParams = android.widget.LinearLayout.LayoutParams(
                     android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 1
                 ).apply { marginStart = (20 * dp).toInt() }
-                setBackgroundColor(0x22FFFFFF)
+                setBackgroundColor(ctx.getColor(com.nexlink.app.R.color.divider))
             })
         }
     }

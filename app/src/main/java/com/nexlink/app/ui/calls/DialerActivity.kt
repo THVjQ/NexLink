@@ -20,6 +20,7 @@ import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.nexlink.app.R
+import com.nexlink.app.ui.applySystemBarInsetsPadding
 import com.nexlink.app.databinding.ActivityDialerBinding
 import com.nexlink.shared.SimInfo
 import com.nexlink.app.db.SmsHelper
@@ -37,9 +38,11 @@ class DialerActivity : AppCompatActivity() {
     private var selectedSimLabel = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        com.nexlink.app.App.applyDarkMode(this)
         super.onCreate(savedInstanceState)
         b = ActivityDialerBinding.inflate(layoutInflater)
         setContentView(b.root)
+        b.root.applySystemBarInsetsPadding()
 
         suggestAdapter = SuggestionAdapter(
             onCall = { num -> number = num; placeCall() },

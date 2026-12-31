@@ -38,7 +38,7 @@
         android:layout_marginTop="2dp" android:layout_marginBottom="2dp"
         android:layout_marginStart="16dp"
         android:paddingHorizontal="12dp" android:paddingVertical="4dp"
-        android:textSize="11sp" android:textColor="@color/accent"
+        android:textSize="11sp" android:textColor="@color/on_accent"
         android:background="@drawable/bg_card_selected"
         android:clickable="true" android:focusable="true"
         android:text="SIM 1"
